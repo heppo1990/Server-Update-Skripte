@@ -3533,7 +3533,7 @@ Add-AppxPackage -Path $quotedBundlePath -DependencyPath `$dependencies -ForceUpd
             if ($genericWinGetFailure -and $hasCheckTimeout) { $wingetCheckDeadline = [DateTime]::UtcNow.AddMinutes(48) }
             if ($genericWinGetFailure -and $preferRememberedPortable) {
                 Remove-Item -LiteralPath $portablePreferencePath -Force -ErrorAction SilentlyContinue
-                Write-CommonLog $WriteLog "Portabler WinGet-Betrieb auf $ComputerName fehlgeschlagen; Merkung entfernt, vollständige Reparatur folgt."
+                Write-CommonLog $WriteLog "Portabler WinGet-Betrieb auf $ComputerName fehlgeschlagen; Merkung entfernt, vollständige Reparatur folgt." -LogOnly $true
             }
             if (($installScriptRequiredProperty -and [bool]$installScriptRequiredProperty.Value) -or $genericWinGetFailure) {
                 $retryRequired = $true
