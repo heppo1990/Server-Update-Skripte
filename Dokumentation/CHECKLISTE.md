@@ -4,9 +4,8 @@ Ein erfolgreicher Praxistest an einem beliebigen System reicht je Funktion. Best
 
 ## In normalen Läufen beobachten
 
-- [ ] **Portable CLI-Vorbereitung:** Nach Timeout oder fehlgeschlagenem Starttest keine vorhandene Kopie löschen; neue Generation erst nach Signatur-/Startprüfung wiederverwenden. Check auf bisher betroffenem Client bestätigen.
 
-- [ ] **PowerShell-Vorabupdate:** PS5.1 bestätigt die Übernahme, alte PS7-Sitzung endet vor dem Update; Fortsetzung verwendet einen erneut ermittelten und versionsgeprüften MSIX-/MSI-Interpreter. Kein doppelter Start bei fehlgeschlagener Übergabe.
+- [ ] **PowerShell-Vorabupdate:** Noch erfolgreichen MSIX-/MSI-Wechsel mit versionsgeprüfter Fortsetzung bestätigen. Übernahme durch PS5.1, Ende der alten Shell und Fortsetzung nach fehlgeschlagenem Update ohne doppelten Lauf sind bestätigt.
 
 
 Diese Punkte brauchen keinen gesonderten Test, sobald der passende Fall in einem Lauf vorkommt. Ein Lauf ohne diesen Fall bestätigt den Punkt nicht.
@@ -23,11 +22,11 @@ Diese Fälle benötigen eine bewusst hergestellte Ausgangslage oder einen Vorher
 - [ ] **Erreichbarkeit:** Erreichbare IPv4-Ziele bleiben bei zusätzlicher unerreichbarer IPv6-Adresse enthalten; negative Portvorprüfung allein verwirft keinen erfolgreichen JEA-Zugang.
 - [ ] **Akku-Betrieb:** Einrichtung und eigene Aufgaben starten auf Akku und bleiben beim Wechsel auf Akku aktiv; vorhandene eigene Aufgaben behalten Konto, Trigger und Zeitplan.
 - [ ] **Parallelbetrieb:** Reihenfolge Windows-VMs, physische Windows-Systeme, Linux und Home Assistant auch bei ParallelTargets=1 bestätigen.
-- [ ] **Geplanter Check:** Ein fehlgeschlagener Check startet nicht doppelt.
+- [ ] **Geplanter Check:** Fehlerlauf in der Aufgabenplanung bestätigen. Der Starthelfer hat im isolierten Test den fehlschlagenden Check genau einmal gestartet und Exitcode 17 weitergegeben.
 - [ ] **WU-Cache und Bereitschaft:** Aktivierter Cache-Reset funktioniert; Suchbereitschaft wird mit Zeitmarkern begrenzt geprüft, statt fest zu warten. Timeout verhindert den regulären Check nicht.
 - [ ] **JEA-Cacheempfang:** Check/Install liefern Archive zentral nach; vorhandene Dateien werden anhand Größe/SHA256 wiederverwendet. Offizielle Digestprüfung, Blockgrenzen und Ablehnung manipulierter Daten bestätigen; ohne überprüfbare Metadaten keine Übernahme. Ziel-Download bleibt der geprüfte Rückfallweg.
 - [ ] **Worker und Offlinefallback:** Wartungsworker aktualisiert sich ohne Verteilung. API-Sperren verwenden Release-Web-/Raw-Fallback beziehungsweise geprüften Cache; keine beschädigten oder unsignierten ausführbaren Dateien starten. Downloadfortschritt, Größenlimit und Stillstandsabbruch bestätigen.
-- [ ] **JEA-Grenzen:** Paket-Install/Uninstall und freie Prozess-, Dienst-, Registry-, WMI- und Importbefehle ablehnen. Nur feste Update-/Wartungsfunktionen zulassen; SYSTEM-Abfragerolle und Verlauf prüfen. Cacheempfang erlaubt keine freien Zielpfade oder Skriptausführung.
+- [ ] **JEA-Grenzen:** Sperren für Paket-Install/Uninstall, Import und freie schreibende Befehle prüfen. Statusabfrage und Sperren für Get-Process, Get-Service, Get-ItemProperty und Get-CimInstance sind bestätigt. Nur feste Update-/Wartungsfunktionen zulassen; SYSTEM-Abfrage über JEA im geplanten Lauf bestätigt; Verlauf noch prüfen. Cacheempfang erlaubt keine freien Zielpfade oder Skriptausführung.
 - [ ] **WinRM-Baseline:** Vorhandene Listener, Zertifikatszuordnungen, Firewallregeln und Remote-UAC unverändert lassen. Nur neue HTTPS-Regeln auf Verwaltungsserver-Adressen beschränken; mehrere Adressen berücksichtigen.
 - [ ] **Frische Zertifikatseinrichtung:** Nicht-AD-Bootstrap, Servernamenprüfung und neuer Zertifikatszugang funktionieren; nur öffentlicher Schlüssel wird übertragen.
 - [ ] **Settings und Zertifikatsdiagnosen:** DPAPI, dateibezogene Settings-Rechte und SYSTEM-Lauf prüfen. Fehlender Thumbprint/Privatschlüssel sowie zeitlich ungültige Zertifikate werden konkret gemeldet; übriger Skriptordner bleibt unverändert.

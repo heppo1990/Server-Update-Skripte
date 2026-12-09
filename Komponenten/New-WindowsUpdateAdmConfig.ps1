@@ -1078,10 +1078,8 @@ exit `$process.ExitCode
         }
         @{
             Name = 'Get-WUHistory'
-            # Eine leere Parameterliste erzeugt in Windows PowerShell 5.1
-            # ungültiges PSRC ("Parameters = }"). Der Verlaufsaufruf benötigt
-            # nur den gemeinsamen Fehlerparameter.
-            Parameters = @(@{ Name = 'ErrorAction' })
+            # ErrorAction wird als gemeinsamer Parameter automatisch ergänzt.
+            Parameters = @(@{ Name = 'Last' })
         }
         @{
             Name = 'Select-Object'
