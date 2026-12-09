@@ -12,7 +12,7 @@ Diese Punkte brauchen keinen gesonderten Test, sobald der passende Fall in einem
 
 - [ ] **Modulbereitstellung:** Eine tatsächlich neuere Modul-/NuGet-Version bereitstellen, ohne Passwortbestätigung oder dauerhafte Änderung des PSGallery-Vertrauens.
 - [ ] **Portable SYSTEM-CLI:** Vorhandene AppX-CLI ohne geschützte portable Kopie wird beim Installieren über JEA ergänzt; einmalige Wiederholung vor dem Installerstart und vollständige Ergebnisrückgabe bestätigen.
-- [ ] **Zentraler Reparaturablauf:** Fehler und fällige 30-Tage-Wartung verwenden denselben Ablauf. 24-Stunden-Schutz, Reset bei leeren Ergebnissen, frische Abschlussverbindung und höchstens 180 Sekunden Quellenreset bestätigen. Fehlgeschlagene Quellenpflege darf nicht als erfolgreiches leeres Ergebnis gelten.
+- [ ] **Zentraler Reparaturablauf:** Im vollständigen Lauf Fehler- und 30-Tage-Wartung, Reset bei leeren Ergebnissen und frische Abschlussverbindung bestätigen. 24-Stunden-Schutz, Fehlerweitergabe der Quellenaktualisierung und gemeinsames 180-Sekunden-Budget der JEA-Resetsequenz sind lokal geprüft.
 - [ ] **AppX-Reparatur:** Registrierung und Provisionierung im echten Benutzerprofil bestätigen; ohne erforderlichen angemeldeten Benutzer als ausstehend melden.
 
 ## Gezielt händisch prüfen
@@ -21,9 +21,9 @@ Diese Fälle benötigen eine bewusst hergestellte Ausgangslage oder einen Vorher
 
 - [ ] **JEA-Grenzen:** Paketinstallation/-deinstallation, Modulimport und freie Schreibbefehle müssen abgewiesen werden. Cacheempfang gegen freie Zielpfade und Skriptausführung absichern.
 - [ ] **WinRM-Baseline:** Vorhandene Listener, Zertifikatszuordnungen, Firewallregeln und Remote-UAC unverändert lassen. Nur neue HTTPS-Regeln auf Verwaltungsserver-Adressen beschränken; mehrere Adressen berücksichtigen.
-- [ ] **Frische Zertifikatseinrichtung:** Nicht-AD-Bootstrap, Servernamenprüfung und neuer Zertifikatszugang funktionieren; nur öffentlicher Schlüssel wird übertragen.
-- [ ] **SSH-Diagnosen:** Fehlerkategorien im regulären Log und HTML-Bericht bestätigen. Die Zuordnung von Verbindungsfehlern und abgelehnter Anmeldung wurde lokal geprüft.
-- [ ] **WinGet bei TLS-Ausfall:** Nach erfolgreichem Abruf der offiziellen Release-Metadaten die Archivübernahme beim nächsten Ausfall im JEA-Lauf bestätigen. Lokaler Test mit intaktem und verändertem Cacheinhalt ist bestanden.
+- [ ] **Frische Zertifikatseinrichtung:** Nicht-AD-Bootstrap, Servernamenprüfung und neuen Zertifikatszugang am Ziel bestätigen. Der lokale CER-Export wurde ohne privaten Schlüssel bestätigt.
+- [ ] **SSH-Diagnosen:** Fehlerausgabe im regulären Lauf bestätigen. Zuordnung, Logtext und HTML-Ausgabe wurden lokal geprüft.
+- [ ] **WinGet bei TLS-Ausfall:** Nach erfolgreichem Abruf der offiziellen Release-Metadaten die Offline-Reparatur im JEA-Lauf mit echten Archiven bis zum CLI-Start bestätigen. Lokale Simulation bis zum Entpacken ist bestanden.
 
 ## Arbeitsregeln
 

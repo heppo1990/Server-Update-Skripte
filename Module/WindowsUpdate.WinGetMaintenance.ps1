@@ -375,14 +375,21 @@ function Test-WinGetStartAccessDenied {
 
 function Invoke-WinGetSourceResetSequence {
     param([Parameter(Mandatory)][string]$Path)
-    $list = Invoke-WinGet -Path $Path -Arguments @('source','list','--disable-interactivity')
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    $invokeWithinBudget = {
+        param([string[]]$Arguments)
+        $remainingSeconds = [int][Math]::Floor(180 - $timer.Elapsed.TotalSeconds)
+        if ($remainingSeconds -lt 1) { throw 'WinGet-Quellenreset überschritt sein gemeinsames Zeitbudget von 180 Sekunden.' }
+        Invoke-WinGet -Path $Path -Arguments $Arguments -TimeoutSeconds $remainingSeconds
+    }
+    $list = & $invokeWithinBudget @('source','list','--disable-interactivity')
     if ($list.ExitCode -ne 0) { throw "WinGet-Quellenliste fehlgeschlagen: $($list.Output)" }
     $names = @($list.Output -split "`r?`n" | ForEach-Object { if ($_ -match '^\s*(?<Name>[^\s]+)\s+\S+\s+(?:true|false)\s*$') { $Matches.Name } })
     $custom = @($names | Where-Object { $_ -notin @('winget','msstore','winget-font') } | Select-Object -Unique)
     if ($custom.Count -gt 0) { throw "Quellenreset zum Schutz kundeneigener Quelle(n) ausgelassen: $($custom -join ', ')" }
-    $reset = Invoke-WinGet -Path $Path -Arguments @('source','reset','--force')
+    $reset = & $invokeWithinBudget @('source','reset','--force')
     if ($reset.ExitCode -ne 0) { throw "WinGet-Quellenreset fehlgeschlagen: $($reset.Output)" }
-    $refresh = Invoke-WinGet -Path $Path -Arguments @('source','update','--name','winget','--disable-interactivity')
+    $refresh = & $invokeWithinBudget @('source','update','--name','winget','--disable-interactivity')
     if ($refresh.ExitCode -ne 0) { throw "WinGet-Quellenaktualisierung nach Reset fehlgeschlagen: $($refresh.Output)" }
     return [pscustomobject]@{ Path=$Path; Output=($reset.Output + [Environment]::NewLine + $refresh.Output).Trim() }
 }
