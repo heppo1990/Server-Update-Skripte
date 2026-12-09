@@ -960,7 +960,11 @@ if (-not $response.Success) { exit 1 }
             $safeTag = [regex]::Replace($releaseTag, '[^A-Za-z0-9._-]', '_')
             $cacheRoot = Join-Path $env:LOCALAPPDATA 'WindowsUpdateAdm\WinGetPortable'
             $packageRoot = Join-Path $cacheRoot $safeTag
-            $cachedExecutable = @(Get-ChildItem -LiteralPath $packageRoot -Filter winget.exe -File -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1)
+            $cachedExecutable = @(Get-ChildItem -LiteralPath $packageRoot -Filter winget.exe -File -Recurse -ErrorAction SilentlyContinue | Where-Object {
+                if ($_.FullName -match '^(?<Generation>.*[\\/]generation-[a-f0-9]{32})[\\/]') {
+                    Test-Path -LiteralPath (Join-Path $Matches.Generation '.ready') -PathType Leaf
+                } else { $true }
+            } | Sort-Object LastWriteTime -Descending | Select-Object -First 1)
             if ($cachedExecutable.Count -eq 0) {
                 $protectedRoot = [IO.Path]::Combine($env:ProgramFiles, 'WindowsPowerShell', 'Modules', 'JEA_Updates', 'WinGetPortable', $safeTag)
                 if ([IO.Directory]::Exists($protectedRoot)) {
@@ -977,9 +981,12 @@ if (-not $response.Success) { exit 1 }
                     }
                 }
                 catch { }
-                Remove-Item -LiteralPath $packageRoot -Recurse -Force -ErrorAction Stop
+                # Vorhandene Kopien können noch von einem früheren Worker verwendet werden.
+                # Deshalb nie den gemeinsam genutzten Releaseordner löschen.
             }
 
+            # Neue Generation separat aufbauen; vorhandene Generationen bleiben unverändert.
+            $packageRoot = Join-Path $packageRoot ('generation-' + [guid]::NewGuid().ToString('N'))
             $workingRoot = Join-Path ([IO.Path]::GetTempPath()) ('WindowsUpdate-WinGet-Portable-' + [guid]::NewGuid().ToString('N'))
             $bundlePath = Join-Path $workingRoot 'DesktopAppInstaller.msixbundle'
             $packagePath = Join-Path $workingRoot 'AppInstaller_x64.msix'
@@ -1010,7 +1017,7 @@ if (-not $response.Success) { exit 1 }
                 }
                 finally { $bundleArchive.Dispose() }
 
-                if (Test-Path -LiteralPath $packageRoot) { Remove-Item -LiteralPath $packageRoot -Recurse -Force -ErrorAction Stop }
+                # $packageRoot gehört ausschließlich diesem Vorbereitungsversuch.
                 New-Item -Path $packageRoot -ItemType Directory -Force -ErrorAction Stop | Out-Null
                 [IO.Compression.ZipFile]::ExtractToDirectory($packagePath, $packageRoot)
                 $extractedExecutable = @(Get-ChildItem -LiteralPath $packageRoot -Filter winget.exe -File -Recurse -ErrorAction Stop | Select-Object -First 1)
@@ -1050,6 +1057,11 @@ if (-not $response.Success) { exit 1 }
                     $actualHash = (Get-FileHash -LiteralPath $bundlePath -Algorithm SHA256 -ErrorAction Stop).Hash
                     if ($actualHash -ine $expectedHash) { throw 'Die Bundle-Prüfsumme weicht vom dynamischen GitHub-Release-Metadatum ab.' }
                 }
+                $exeSignature = Get-AuthenticodeSignature -FilePath $extractedExecutable[0].FullName -ErrorAction Stop
+                if ($exeSignature.Status -ne 'Valid' -or $exeSignature.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation(?:,|$)') { throw 'Neue portable CLI hat keine gültige Microsoft-Signatur.' }
+                $newProbe = Invoke-WindowsUpdateHiddenProcess -Path $extractedExecutable[0].FullName -Arguments @('--version') -TimeoutSeconds 30
+                if ($newProbe.ExitCode -ne 0 -or $newProbe.Output -notmatch '(?m)^\s*v?\d+\.\d+') { throw 'Neue portable CLI besteht den Starttest nicht.' }
+                [IO.File]::WriteAllText((Join-Path $packageRoot '.ready'), $packageVersion, [Text.UTF8Encoding]::new($false))
                 return [pscustomobject]@{ Path = $extractedExecutable[0].FullName; Version = $packageVersion; ReleaseTag = $releaseTag; Cached = $false }
             }
             catch {
@@ -3501,7 +3513,7 @@ Add-AppxPackage -Path $quotedBundlePath -DependencyPath `$dependencies -ForceUpd
                 OperationName = "WinGet-Prüfung auf $ComputerName"
                 WriteLog = $WriteLog
             }
-            if ($hasCheckTimeout) { $initialParameters.TimeoutSeconds = Get-WinGetRemainingSeconds -MaxSeconds 45 }
+            if ($hasCheckTimeout) { $initialParameters.TimeoutSeconds = Get-WinGetRemainingSeconds -MaxSeconds 120 }
             else { $initialParameters.NoTimeout = $true }
             $wingetResults = @(Invoke-WindowsUpdatePackageWorker @initialParameters | Where-Object { $_.Manager -eq 'Winget' })
             if ($Mode -eq 'Install' -and -not $isLocalTarget) {
