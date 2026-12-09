@@ -4,6 +4,8 @@ Ein erfolgreicher Praxistest an einem beliebigen System reicht je Funktion. Best
 
 ## In normalen Läufen beobachten
 
+- [ ] **PowerShell-Vorabupdate:** PS5.1 bestätigt die Übernahme, alte PS7-Sitzung endet vor dem Update; Fortsetzung verwendet einen erneut ermittelten und versionsgeprüften MSIX-/MSI-Interpreter. Kein doppelter Start bei fehlgeschlagener Übergabe.
+
 - [ ] **Physische Neustarts:** Physische Systeme verwenden plattformübergreifend den JSON-Versatz RebootIntervalMinutes; VM-Puffer und Wartungsfenster bleiben erhalten.
 
 Diese Punkte brauchen keinen gesonderten Test, sobald der passende Fall in einem Lauf vorkommt. Ein Lauf ohne diesen Fall bestätigt den Punkt nicht.

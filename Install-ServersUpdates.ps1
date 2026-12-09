@@ -843,6 +843,8 @@ elseif ($shouldPreflightManagementPowerShell -and ($wingetEnabledForManagement -
         $workerConfiguration = [ordered]@{
           ScriptPath = $PSCommandPath
           PwshPath = $pwshExecutable
+          ParentProcessId = $PID
+          ReadyPath = $statePath + '.ready'
           Manager = $managementPowerShellManager
           WingetPath = $wingetExecutable
           ChocolateyPath = $chocolateyExecutable
@@ -886,6 +888,59 @@ function Write-HandoffLog {
     $line = "$(Get-Date -Format 'dd.MM.yyyy HH:mm:ss') [$Level] [PowerShell-Update-Verwaltung] $Message"
     [IO.File]::AppendAllText([string]$configuration.LogPath, $line + [Environment]::NewLine, [Text.UTF8Encoding]::new($false))
     Write-Host $line
+}
+# Erst die Übernahme bestätigen, dann auf das Ende genau der alten Shell warten.
+[IO.File]::WriteAllText([string]$configuration.ReadyPath, 'Ready', [Text.UTF8Encoding]::new($false))
+$parent = Get-Process -Id ([int]$configuration.ParentProcessId) -ErrorAction SilentlyContinue
+if ($parent -and -not $parent.WaitForExit(60000)) {
+    Write-HandoffLog 'Alte PowerShell-Sitzung wurde nicht beendet; Update und Fortsetzung werden nicht gestartet.' 'ERROR'
+    exit 32
+}
+Remove-Item -LiteralPath ([string]$configuration.ReadyPath) -Force -ErrorAction SilentlyContinue
+
+function Get-HandoffPowerShellVersion {
+    param([string]$Path)
+    $start = New-Object Diagnostics.ProcessStartInfo
+    $start.FileName = $Path
+    $start.Arguments = '-NoLogo -NoProfile -NonInteractive -Command "[Console]::Write($PSVersionTable.PSVersion.ToString())"'
+    $start.UseShellExecute = $false; $start.CreateNoWindow = $true
+    $start.RedirectStandardOutput = $true; $start.RedirectStandardError = $true
+    $process = New-Object Diagnostics.Process
+    $process.StartInfo = $start
+    try {
+        [void]$process.Start()
+        $output = $process.StandardOutput.ReadToEndAsync(); $errorOutput = $process.StandardError.ReadToEndAsync()
+        if (-not $process.WaitForExit(5000)) { $process.Kill(); $process.WaitForExit(); return $null }
+        $text = $output.GetAwaiter().GetResult().Trim()
+        $null = $errorOutput.GetAwaiter().GetResult()
+        if ($process.ExitCode -ne 0 -or $text -notmatch '^\d+\.\d+\.\d+(?:\.\d+)?$') { return $null }
+        $v = [version]$text
+        return [version]('{0}.{1}.{2}.{3}' -f $v.Major,$v.Minor,$v.Build,([Math]::Max(0,$v.Revision)))
+    } catch { return $null } finally { $process.Dispose() }
+}
+function Resolve-HandoffPowerShellPath {
+    param([string]$PreviousPath, [string]$MinimumVersion)
+    $minimum = if ($MinimumVersion) { [version]$MinimumVersion } else { [version]'7.0.0.0' }
+    $deadline = [datetime]::UtcNow.AddSeconds(60)
+    do {
+        $paths = @()
+        # Paketregistrierung nach dem Update erneut lesen; vorheriger MSIX-Pfad ist versionsgebunden.
+        $packages = @(Get-AppxPackage -Name Microsoft.PowerShell -ErrorAction SilentlyContinue | Sort-Object {[version]$_.Version} -Descending)
+        foreach ($package in $packages) { if ($package.InstallLocation) { $paths += Join-Path $package.InstallLocation 'pwsh.exe' } }
+        $paths += Join-Path $env:ProgramFiles 'PowerShell\7\pwsh.exe'
+        $command = Get-Command pwsh.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($command) { $paths += $command.Source }
+        $paths += $PreviousPath
+        foreach ($path in @($paths | Select-Object -Unique)) {
+            if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { continue }
+            $version = Get-HandoffPowerShellVersion -Path $path
+            if ($version -and $version -ge $minimum) { return $path }
+            Write-HandoffLog "Interpreter noch nicht bereit: $path; Version=$version; benötigt=$minimum."
+        }
+        if ([datetime]::UtcNow -ge $deadline) { break }
+        Start-Sleep -Seconds 2
+    } while ([datetime]::UtcNow -lt $deadline)
+    throw "Keine startfähige PowerShell ab Version $minimum innerhalb des Zeitlimits gefunden. Keine Installationsfortsetzung gestartet."
 }
 $exitCode = 1
 $updateOutput = @()
@@ -933,6 +988,8 @@ else {
     Write-HandoffLog 'PowerShell-Vorabupdate fehlgeschlagen; setze den Installationslauf mit der vorhandenen PowerShell fort. Das Paket wird zur manuellen Prüfung gemeldet.' 'WARN'
 }
 try {
+    $minimumVersion = if ($state.Success) { [string]$configuration.TargetVersion } else { '7.0.0.0' }
+    $configuration.PwshPath = Resolve-HandoffPowerShellPath -PreviousPath ([string]$configuration.PwshPath) -MinimumVersion $minimumVersion
     Write-HandoffLog "Starte die Installationsfortsetzung sichtbar in PowerShell 7: $($configuration.PwshPath)"
     $resumeProcess = Start-Process -FilePath ([string]$configuration.PwshPath) -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-EncodedCommand',[string]$configuration.ContinuationEncoded) -PassThru -Wait -WindowStyle Normal
     Write-HandoffLog "PowerShell-7-Fortsetzung beendet (Prozess-Exitcode $($resumeProcess.ExitCode))." 'INFO'
@@ -946,31 +1003,16 @@ try {
         $workerEncoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($workerScript))
         Write-ScriptLog "Starte den PS5.1-Übergabeprozess unabhängig von der aktuellen Konsole. Nach dem $managementPowerShellManager-Update öffnet er die Installationsfortsetzung sichtbar in PowerShell 7."
         $managementPowerShellHandoffStarted = $true
-        $workerProcess = Start-Process -FilePath $windowsPowerShell51 -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-EncodedCommand',$workerEncoded) -PassThru -Wait -WindowStyle Hidden
-        if ($workerProcess.ExitCode -ne 0) {
-          Remove-Item -LiteralPath $statePath -Force -ErrorAction SilentlyContinue
-          Write-ScriptLog "FEHLER: PS7-Fortsetzung wurde mit Exitcode $($workerProcess.ExitCode) beendet. Der ursprüngliche Lauf wird nicht parallel fortgeführt."
-          return
+        $workerProcess = Start-Process -FilePath $windowsPowerShell51 -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-EncodedCommand',$workerEncoded) -PassThru -WindowStyle Hidden
+        $readyDeadline = [datetime]::UtcNow.AddSeconds(30)
+        while (-not (Test-Path -LiteralPath $workerConfiguration.ReadyPath -PathType Leaf)) {
+          if ($workerProcess.HasExited) { throw "PS5.1-Übergabe vor Übernahme beendet (Exitcode $($workerProcess.ExitCode))." }
+          if ([datetime]::UtcNow -ge $readyDeadline) { throw 'PS5.1-Übernahme nicht innerhalb von 30 Sekunden bestätigt. Der ursprüngliche Lauf wird nicht fortgesetzt.' }
+          Start-Sleep -Milliseconds 200
         }
-        if (-not (Test-Path -LiteralPath $statePath -PathType Leaf)) { throw "PS5.1-Übergabeprozess lieferte keinen Fortsetzungsstatus (Exitcode $($workerProcess.ExitCode))." }
-        try {
-          $handoffState = Get-Content -LiteralPath $statePath -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
-          if ($null -eq $handoffState -or $null -eq $handoffState.PSObject.Properties['Success']) {
-            throw 'Fortsetzungsstatus enthält kein Success-Feld.'
-          }
-        }
-        catch {
-          throw "Fortsetzungsstatus des Verwaltungsserver-PowerShell-Updates ist ungültig: $($_.Exception.Message)"
-        }
-        finally {
-          Remove-Item -LiteralPath $statePath -Force -ErrorAction SilentlyContinue
-        }
-        if ([bool]$handoffState.Success) {
-          Write-ScriptLog "PS5.1-Übergabeprozess abgeschlossen (Exitcode $($workerProcess.ExitCode)); der Paketmanager meldet das PowerShell-Update als erfolgreich und der fortgesetzte Installationslauf wurde übernommen."
-        } else {
-          $handoffError = if ($handoffState.PSObject.Properties['Error']) { [string]$handoffState.Error } else { 'Paketmanager meldete keinen erfolgreichen PowerShell-Updateabschluss.' }
-          Write-ScriptLog "PS5.1-Übergabeprozess abgeschlossen (Exitcode $($workerProcess.ExitCode)); PowerShell-Update nicht erfolgreich: $handoffError Der fortgesetzte Installationslauf wurde dennoch übernommen."
-        }
+        Write-ScriptLog 'PS5.1 hat übernommen; diese PowerShell-Sitzung wird geschlossen. Nach dem Update startet die geprüfte neue PowerShell automatisch.'
+        # Der alte MSIX-Prozess darf die Aktualisierung nicht weiter festhalten.
+        [Environment]::Exit(0)
         return
       }
   }
