@@ -1000,10 +1000,29 @@ try {
     exit 31
 }
 '@.Replace('__CONFIGURATION__',$workerConfigurationBase64)
-        $workerEncoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($workerScript))
+        $handoffDirectory = Join-Path (Join-Path $env:ProgramData 'WindowsUpdateAdm') ('PowerShellHandoff-' + [guid]::NewGuid().ToString('N'))
+        New-Item -Path $handoffDirectory -ItemType Directory -Force -ErrorAction Stop | Out-Null
+        $handoffAcl = New-Object Security.AccessControl.DirectorySecurity
+        $handoffAcl.SetSecurityDescriptorSddlForm('D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)')
+        Set-Acl -LiteralPath $handoffDirectory -AclObject $handoffAcl -ErrorAction Stop
+        $workerPath = Join-Path $handoffDirectory 'Handoff.ps1'
+        $workerCleanup = @'
+} finally {
+    Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue
+    try { [IO.Directory]::Delete($PSScriptRoot, $false) } catch { }
+}
+'@
+        $workerFileContent = "try {`r`n" + $workerScript + "`r`n" + $workerCleanup
+        [IO.File]::WriteAllText($workerPath, $workerFileContent, [Text.UTF8Encoding]::new($true))
         Write-ScriptLog "Starte den PS5.1-Übergabeprozess unabhängig von der aktuellen Konsole. Nach dem $managementPowerShellManager-Update öffnet er die Installationsfortsetzung sichtbar in PowerShell 7."
         $managementPowerShellHandoffStarted = $true
-        $workerProcess = Start-Process -FilePath $windowsPowerShell51 -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-EncodedCommand',$workerEncoded) -PassThru -WindowStyle Hidden
+        try {
+          $workerProcess = Start-Process -FilePath $windowsPowerShell51 -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File',('"{0}"' -f $workerPath)) -PassThru -WindowStyle Hidden -ErrorAction Stop
+        } catch {
+          Remove-Item -LiteralPath $workerPath -Force -ErrorAction SilentlyContinue
+          try { [IO.Directory]::Delete($handoffDirectory, $false) } catch { }
+          throw
+        }
         $readyDeadline = [datetime]::UtcNow.AddSeconds(30)
         while (-not (Test-Path -LiteralPath $workerConfiguration.ReadyPath -PathType Leaf)) {
           if ($workerProcess.HasExited) { throw "PS5.1-Übergabe vor Übernahme beendet (Exitcode $($workerProcess.ExitCode))." }
