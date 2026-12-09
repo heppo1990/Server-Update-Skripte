@@ -1651,8 +1651,16 @@ catch {
     Write-SetupLog "             FEHLER beim Setup                              " "ERROR"
     Write-SetupLog "============================================================" "ERROR"
     Write-SetupLog "" "INFO"
+    $setupFailure = $_
     Write-SetupLog "Setup fehlgeschlagen; vollständige Diagnose: $script:SetupLogPath" 'ERROR'
-    Write-SetupDiagnostic -Operation 'WindowsUpdateAdm-Setup' -ErrorRecord $_
+    # Die Ursache muss auch ohne funktionierenden zusätzlichen Diagnoselogger sichtbar bleiben.
+    Write-SetupLog ("Ursache: " + $setupFailure.Exception.Message) 'ERROR'
+    Write-SetupLog ("Fehlerkennung: " + $setupFailure.FullyQualifiedErrorId) 'ERROR'
+    if ($setupFailure.InvocationInfo.PositionMessage) {
+        Write-SetupLog ("Fundstelle: " + $setupFailure.InvocationInfo.PositionMessage) 'ERROR'
+    }
+    try { Write-SetupDiagnostic -Operation 'WindowsUpdateAdm-Setup' -ErrorRecord $setupFailure }
+    catch { Write-SetupLog ("Zusätzliche Diagnose fehlgeschlagen: " + $_.Exception.Message) 'WARN' }
     Write-SetupLog "" "INFO"
     
     exit 1
@@ -1698,8 +1706,10 @@ finally {
             }
         }
         catch {
-            Write-SetupLog 'WARN: Temporäre JEA-Finalisierungsaufgabe konnte nicht sicher entfernt werden; Details stehen im Setup-Protokoll.' 'WARN'
-            Write-SetupDiagnostic -Operation 'Temporäre JEA-Finalisierungsaufgabe entfernen' -ErrorRecord $_ -Context 'FinalizeJEA=true'
+            $cleanupFailure = $_
+            Write-SetupLog ("Temporäre JEA-Finalisierungsaufgabe konnte nicht entfernt werden: " + $cleanupFailure.Exception.Message) 'WARN'
+            try { Write-SetupDiagnostic -Operation 'Temporäre JEA-Finalisierungsaufgabe entfernen' -ErrorRecord $cleanupFailure -Context 'FinalizeJEA=true' }
+            catch { Write-SetupLog ("Zusätzliche Bereinigungsdiagnose fehlgeschlagen: " + $_.Exception.Message) 'WARN' }
         }
     }
     # Zertifikatsvalidierung in jedem Fall wiederherstellen
