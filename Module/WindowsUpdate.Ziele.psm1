@@ -11,7 +11,8 @@ function Get-WindowsUpdateSshArguments {
     )
 
     $arguments = @('-i', $KeyPath, '-p', $Port, '-o', "ConnectTimeout=$ConnectTimeoutSeconds", '-o', 'ConnectionAttempts=2', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=4')
-    if ($BatchMode) { $arguments += @('-o', 'BatchMode=yes') }
+    # Automatische SSH-Befehle dürfen keine Konsoleneingabe übernehmen oder ein TTY anfordern.
+    if ($BatchMode) { $arguments += @('-n', '-T', '-o', 'BatchMode=yes') }
     if ($AcceptNewHostKey) { $arguments += @('-o', 'StrictHostKeyChecking=accept-new') }
     return $arguments
 }
