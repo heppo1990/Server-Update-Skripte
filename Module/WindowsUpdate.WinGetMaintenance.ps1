@@ -17,6 +17,7 @@ function Invoke-WindowsUpdateCachedDownload {
         [ValidateRange(1,86400)][int]$MaximumSeconds = 3600,
         [long]$MaximumBytes = 1073741824,
         [switch]$AllowHttpForTest,
+        [switch]$CacheOnly,
         [scriptblock]$WriteLog
     )
     $ErrorActionPreference = 'Stop'
@@ -64,6 +65,7 @@ function Invoke-WindowsUpdateCachedDownload {
                 }
             } catch { & $emit 'Cacheprüfung fehlgeschlagen; Datei wird erneut beschafft.' }
         }
+        if ($CacheOnly) { throw 'Geprüftes WinGet-Archiv fehlt im lokalen Cache.' }
         Add-Type -AssemblyName System.Net.Http
         $handler = [Net.Http.HttpClientHandler]::new()
         $handler.AutomaticDecompression = [Net.DecompressionMethods]::None
@@ -189,10 +191,15 @@ function Invoke-WinGet {
             # GitHub-MSIX-Bundle ausgeführt werden. Die Releaseversion und ein
             # optionaler SHA-256-Wert kommen dynamisch aus GitHub-Metadaten.
             [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+            $releaseIndex = Join-Path $PSScriptRoot 'WinGetVerifiedRelease.json'
+            $offlineArchives = $false
+            $officialRelease = $false
+            $assetNames = @('Microsoft.DesktopAppInstaller_8wekyb3d8bbwe.msixbundle','DesktopAppInstaller_Dependencies.zip')
             try {
                 $release = Invoke-RestMethod -Uri 'https://api.github.com/repos/microsoft/winget-cli/releases/latest' `
                     -Headers @{ 'User-Agent' = 'Server-Update-Skripte'; Accept = 'application/vnd.github+json' } `
                     -TimeoutSec 8 -ErrorAction Stop
+                $officialRelease = $true
             } catch {
                 $onlineError = $_.Exception.Message
                 try {
@@ -219,11 +226,35 @@ function Invoke-WinGet {
                         } catch { }
                     }
                 }
-                throw "GitHub-Releaseabfrage fehlgeschlagen und keine signaturgeprüfte startfähige CLI im Cache gefunden: $onlineError"
+                if (-not (Test-Path -LiteralPath $releaseIndex -PathType Leaf)) {
+                    throw "GitHub-Releaseabfrage fehlgeschlagen und keine geprüften Release-Metadaten im Cache: $onlineError"
+                }
+                $release = Get-Content -LiteralPath $releaseIndex -Raw -Encoding UTF8 | ConvertFrom-Json
+                $offlineArchives = $true
                 }
             }
             $releaseTag = [string]$release.tag_name
-            if ([string]::IsNullOrWhiteSpace($releaseTag)) { throw 'GitHub lieferte keinen Tag für das aktuelle WinGet-Release.' }
+            if ($releaseTag -notmatch '^v[0-9][A-Za-z0-9._-]*$') { throw 'Ungültiger WinGet-Release-Tag.' }
+            if ($officialRelease -or $offlineArchives) {
+                $verifiedAssets = @(foreach ($name in $assetNames) {
+                    $items = @($release.assets | Where-Object name -ceq $name)
+                    $expectedUrl = "https://github.com/microsoft/winget-cli/releases/download/$releaseTag/$name"
+                    if ($items.Count -ne 1 -or $items[0].browser_download_url -cne $expectedUrl -or
+                        [string]$items[0].digest -notmatch '^sha256:[a-f0-9]{64}$' -or
+                        [long]$items[0].size -lt 1 -or [long]$items[0].size -gt 1073741824) { continue }
+                    $items[0] | Select-Object name,browser_download_url,digest,size
+                })
+                if ($offlineArchives -and $verifiedAssets.Count -ne $assetNames.Count) { throw 'Geprüfte WinGet-Release-Metadaten sind unvollständig.' }
+                if ($officialRelease -and $verifiedAssets.Count -eq $assetNames.Count) {
+                    $indexStage = $releaseIndex + '.' + [guid]::NewGuid().ToString('N') + '.tmp'
+                    try {
+                        [IO.File]::WriteAllText($indexStage, (@{tag_name=$releaseTag;assets=$verifiedAssets} | ConvertTo-Json -Depth 4))
+                        if ([IO.File]::Exists($releaseIndex)) { [IO.File]::Replace($indexStage,$releaseIndex,[Management.Automation.Language.NullString]::Value) }
+                        else { [IO.File]::Move($indexStage,$releaseIndex) }
+                    } catch { [Console]::Out.WriteLine("WinGet Release-Metadaten konnten nicht gespeichert werden: $($_.Exception.Message)") }
+                    finally { Remove-Item -LiteralPath $indexStage -Force -ErrorAction SilentlyContinue }
+                }
+            }
             $asset = @($release.assets | Where-Object {
                 [string]$_.name -eq 'Microsoft.DesktopAppInstaller_8wekyb3d8bbwe.msixbundle'
             } | Select-Object -First 1)
@@ -255,7 +286,7 @@ function Invoke-WinGet {
                 New-Item -Path $workingRoot -ItemType Directory -Force -ErrorAction Stop | Out-Null
                 $downloadSize = if ($asset[0].PSObject.Properties['size']) { [long]$asset[0].size } else { 0 }
                 $downloadHash = ([string]$asset[0].digest -replace '^sha256:','')
-                Invoke-WindowsUpdateCachedDownload -Uri ([uri]$asset[0].browser_download_url) -DestinationPath $bundlePath -ExpectedBytes $downloadSize -ExpectedSha256 $downloadHash -MaximumSeconds 1200 -WriteLog { param($line) [Console]::Out.WriteLine($line) } | Out-Null
+                Invoke-WindowsUpdateCachedDownload -Uri ([uri]$asset[0].browser_download_url) -DestinationPath $bundlePath -ExpectedBytes $downloadSize -ExpectedSha256 $downloadHash -CacheOnly:$offlineArchives -MaximumSeconds 1200 -WriteLog { param($line) [Console]::Out.WriteLine($line) } | Out-Null
                 if ((Get-Item -LiteralPath $bundlePath -ErrorAction Stop).Length -le 0) { throw 'Das GitHub-MSIX-Bundle ist leer.' }
 
                 Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction Stop
@@ -292,7 +323,7 @@ function Invoke-WinGet {
                 if ($dependencyUri.Scheme -ne 'https' -or $dependencyUri.Host -ne 'github.com' -or $dependencyUri.AbsolutePath -notlike '/microsoft/winget-cli/releases/download/*') { throw 'Ungültige Abhängigkeitsquelle.' }
                 $dependencyZip = Join-Path $workingRoot 'Dependencies.zip'
                 $dependencySize = if ($dependencyAsset[0].PSObject.Properties['size']) { [long]$dependencyAsset[0].size } else { 0 }
-                Invoke-WindowsUpdateCachedDownload -Uri $dependencyUri -DestinationPath $dependencyZip -ExpectedBytes $dependencySize -ExpectedSha256 $dependencyHash -MaximumSeconds 1200 -WriteLog { param($line) [Console]::Out.WriteLine($line) } | Out-Null
+                Invoke-WindowsUpdateCachedDownload -Uri $dependencyUri -DestinationPath $dependencyZip -ExpectedBytes $dependencySize -ExpectedSha256 $dependencyHash -CacheOnly:$offlineArchives -MaximumSeconds 1200 -WriteLog { param($line) [Console]::Out.WriteLine($line) } | Out-Null
                 if ($dependencyHash -and (Get-FileHash -LiteralPath $dependencyZip -Algorithm SHA256).Hash -ine $dependencyHash) { throw 'Abhängigkeitsprüfsumme stimmt nicht.' }
                 $dependencyRoot = Join-Path $workingRoot 'Dependencies'
                 Expand-Archive -LiteralPath $dependencyZip -DestinationPath $dependencyRoot -ErrorAction Stop

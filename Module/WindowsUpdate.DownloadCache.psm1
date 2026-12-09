@@ -11,6 +11,7 @@ function Invoke-WindowsUpdateCachedDownload {
         [ValidateRange(1,86400)][int]$MaximumSeconds = 3600,
         [long]$MaximumBytes = 1073741824,
         [switch]$AllowHttpForTest,
+        [switch]$CacheOnly,
         [scriptblock]$WriteLog
     )
     $ErrorActionPreference = 'Stop'
@@ -58,6 +59,7 @@ function Invoke-WindowsUpdateCachedDownload {
                 }
             } catch { & $emit 'Cacheprüfung fehlgeschlagen; Datei wird erneut beschafft.' }
         }
+        if ($CacheOnly) { throw 'Geprüftes WinGet-Archiv fehlt im lokalen Cache.' }
         Add-Type -AssemblyName System.Net.Http
         $handler = [Net.Http.HttpClientHandler]::new()
         $handler.AutomaticDecompression = [Net.DecompressionMethods]::None

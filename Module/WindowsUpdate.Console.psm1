@@ -3,6 +3,7 @@
     switch -Regex ($Text) {
         '(?i)REMOTE HOST IDENTIFICATION HAS CHANGED|Host key verification failed' { return 'SSH-Hostschlüssel geändert oder nicht bestätigt; Fingerabdruck unabhängig prüfen.' }
         '(?i)UNPROTECTED PRIVATE KEY|bad permissions|invalid format|error in libcrypto|Load key .*:' { return 'SSH-Privatschlüssel unlesbar, ungültig oder Dateirechte ungeeignet.' }
+        '(?im)^\s*ssh:\s+connect to host .*:\s*Permission denied\s*$' { return 'SSH-Verbindungsaufbau lokal verweigert; Netzwerkzugriff prüfen.' }
         '(?i)Permission denied|Authentication failed|Too many authentication failures' { return 'SSH-Anmeldung abgelehnt; Benutzer und hinterlegten Schlüssel prüfen.' }
         '(?i)sudo:|SUDO_.*FAILED|NOPASSWD|visudo' { return 'sudo-Updateberechtigung fehlt oder die verwaltete sudo-Konfiguration ist ungültig.' }
         '(?i)Could not resolve hostname|Name or service not known|Temporary failure in name resolution' { return 'SSH-Zielname konnte nicht aufgelöst werden.' }

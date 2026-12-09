@@ -1096,7 +1096,10 @@ if (-not $script:IsLocalSystemRun -and $LinuxConfigured -and (Test-Path -Literal
         if ($linuxHost.Status -eq 'Fehler') {
           $linuxError = [string]$linuxHost.Error
           if (-not [string]::IsNullOrWhiteSpace($linuxError)) { Write-ScriptLog "Linux-Check auf $($linuxHost.Host) fehlgeschlagen: $linuxError (Log: $($linuxHost.LogFile))" }
-          $RepBody += "<div class='error-box'>Linux-Check fehlgeschlagen.</div>"
+          $safeLinuxHost = [System.Net.WebUtility]::HtmlEncode([string]$linuxHost.Host)
+          $safeLinuxError = [System.Net.WebUtility]::HtmlEncode($linuxError)
+          $linuxErrorDetail = if ($safeLinuxError) { " $safeLinuxError" } else { '' }
+          $RepBody += "<div class='error-box'>Linux-Check auf ${safeLinuxHost} fehlgeschlagen.$linuxErrorDetail</div>"
         } elseif ([int]$linuxHost.UpdateCount -gt 0) {
           if ([string]::IsNullOrWhiteSpace([string]$linuxHost.SetupIssue)) { Write-ScriptLog "Linux-Einrichtung auf $($linuxHost.Host) aktuell; keine erneute Verteilung erforderlich." $true }
           $packageList = @(([string]$linuxHost.Packages -split ',\s*') | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
