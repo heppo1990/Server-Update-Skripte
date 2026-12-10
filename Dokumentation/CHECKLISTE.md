@@ -10,7 +10,7 @@ Ein erfolgreicher Praxistest an einem beliebigen System reicht je Funktion. Best
 
 Diese Punkte brauchen keinen gesonderten Test, sobald der passende Fall in einem Lauf vorkommt. Ein Lauf ohne diesen Fall bestätigt den Punkt nicht.
 
-- [ ] **Modulbereitstellung:** Eine tatsächlich neuere Modul-/NuGet-Version bereitstellen, ohne Passwortbestätigung oder dauerhafte Änderung des PSGallery-Vertrauens.
+- [ ] **Modulbereitstellung:** Upgrade einer bereits installierten älteren Modul- oder NuGet-Version bestätigen. Die frische zentrale Offline-Bereitstellung ist im Praxislauf bestätigt.
 - [ ] **Portable SYSTEM-CLI:** Vorhandene AppX-CLI ohne geschützte portable Kopie wird beim Installieren über JEA ergänzt; einmalige Wiederholung vor dem Installerstart und vollständige Ergebnisrückgabe bestätigen.
 - [ ] **Zentraler Reparaturablauf:** Im regulären Lauf bestätigen, dass Fehler und fällige Monatswartung denselben Reparaturpfad verwenden, eine leere Erstabfrage die Quellenpflege auslöst und die Abschlussabfrage über eine frische Verbindung läuft.
 - [ ] **AppX-Reparatur:** Provisionierung und Registrierung im echten Benutzerprofil bestätigen. Der lokale Test des AppX-Zweigs meldet die Registrierung ohne angemeldeten Benutzer als ausstehend. Die normale JEA-Clientreparatur ruft derzeit nur die portable Stufe auf.
@@ -20,7 +20,7 @@ Diese Punkte brauchen keinen gesonderten Test, sobald der passende Fall in einem
 Diese Fälle benötigen eine bewusst hergestellte Ausgangslage oder einen Vorher-/Nachher-Vergleich. Fehlerfälle nur auf einem geeigneten Testsystem auslösen.
 
 - [ ] **JEA-Grenzen:** Paketinstallation/-deinstallation, Modulimport, freie Schreibbefehle und die Eingabegrenzen des Cacheempfangs am registrierten Endpunkt bestätigen.
-- [ ] **WinRM-Baseline:** Vorhandene Listener, Zertifikatszuordnungen, Firewallregeln und Remote-UAC unverändert lassen. Nur neue HTTPS-Regeln auf Verwaltungsserver-Adressen beschränken; mehrere Adressen berücksichtigen.
+- [ ] **WinRM-Baseline:** Bei neuen HTTPS-Regeln die Beschränkung auf Verwaltungsserver-Adressen einschließlich mehrerer Adressen prüfen.
 - [ ] **Frische Zertifikatseinrichtung:** Nicht-AD-Bootstrap, Servernamenprüfung und neuen Zertifikatszugang am Ziel bestätigen. Der lokale CER-Export wurde ohne privaten Schlüssel bestätigt.
 - [ ] **SSH-Diagnosen:** Fehlerausgabe im regulären Lauf bestätigen. Zuordnung, Logtext und HTML-Ausgabe wurden lokal geprüft.
 - [ ] **WinGet bei TLS-Ausfall:** Offline-Reparatur und CLI-Start im JEA-Kontext bestätigen. Lokal wurden beide echten Microsoft-Archive bei simulierter TLS-Störung geprüft und entpackt. Die CLI-Versionsabfrage war erfolgreich.

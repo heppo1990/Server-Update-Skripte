@@ -3,7 +3,7 @@
 }
 
 function Get-WindowsUpdateScriptsVersion {
-    '5.3.17'
+    '5.3.18'
 }
 
 function Test-WindowsUpdateCertificateRunAsCompatibility {

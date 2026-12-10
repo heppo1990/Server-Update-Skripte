@@ -175,6 +175,7 @@ function Test-WindowsUpdateConsoleMessage {
     )
 
     if ($IsDebug) { return $true }
+    if ($Message -match '(?i)^\s*(?:(?:WARNUNG|WARNING):\s*)?(?:Warten auf Beendigung des Diensts?|Waiting for service)\s+.+\(bits\)(?:\s+to stop)?[\s.''"…]*$') { return $false }
     if ($Message -match '^\[[^\]]+\] Zielablauf (gestartet|abgeschlossen)') { return $false }
     if ([string]::IsNullOrWhiteSpace($Message)) {
         return $true
