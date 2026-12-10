@@ -109,7 +109,7 @@ function Write-DeployLog {
     Write-WindowsUpdateConsoleLine -Message $Message -ForegroundColor $color -AlreadyFiltered
 }
 
-$Settings = Get-WindowsUpdateSettings -ScriptRoot $PSScriptRoot -ScriptName $ScriptName
+$Settings = Get-WindowsUpdateSettings -ScriptRoot $PSScriptRoot -ScriptName $ScriptName -PromptToRemoveInvalidBackup
 $UpdateSettings = $Settings.UpdateSettings
 $enableWingetUpdates = if ($UpdateSettings.PSObject.Properties['EnableWingetUpdates']) { [bool]$UpdateSettings.EnableWingetUpdates } else { $true }
 $script:DeployLogEnabled = if ($UpdateSettings.PSObject.Properties['WriteLogFile']) { [bool]$UpdateSettings.WriteLogFile } else { $true }
@@ -214,7 +214,7 @@ if ($nonAdTargets.Count -gt 0) {
     }
     # Setup-ClientCertificate kann den Thumbprint in settings.json aktualisieren.
     # Der Vorabcheck muss denselben aktuellen Zertifikatwert wie spätere Läufe nutzen.
-    $Settings = Get-WindowsUpdateSettings -ScriptRoot $PSScriptRoot -ScriptName $ScriptName
+    $Settings = Get-WindowsUpdateSettings -ScriptRoot $PSScriptRoot -ScriptName $ScriptName -PromptToRemoveInvalidBackup
     $UpdateSettings = $Settings.UpdateSettings
 }
 

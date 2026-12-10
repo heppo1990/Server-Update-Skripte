@@ -78,7 +78,7 @@ function Write-WindowsUpdateJsonAtomically {
 }
 
 function Protect-WindowsUpdateSettingsFilePassword {
-    param([Parameter(Mandatory)][string]$Path, [scriptblock]$WriteLog)
+    param([Parameter(Mandatory)][string]$Path, [scriptblock]$WriteLog, [switch]$PromptToRemoveInvalidBackup)
     $document = Get-Content -LiteralPath $Path -Raw -Encoding UTF8 | ConvertFrom-Json -ErrorAction Stop
     if (Protect-WindowsUpdateSettingsObjectPassword -Document $document) {
         # Ein direkter Settings-Aufruf ohne Updater erhält ebenfalls eine
@@ -109,7 +109,31 @@ function Protect-WindowsUpdateSettingsFilePassword {
                 Write-WindowsUpdateJsonAtomically -Path $oldBackup.FullName -Value $oldDocument
             }
         }
-        catch { throw "Eine ältere Settings-Sicherung konnte nicht geschützt werden ('$($oldBackup.Name)'). Der Lauf wird abgebrochen, damit kein Klartextpasswort zurückbleibt." }
+        catch {
+            $backupPath = $oldBackup.FullName
+            $answer = ''
+            if ($PromptToRemoveInvalidBackup -and [Environment]::UserInteractive) {
+                try {
+                    $answer = Read-Host "Die Settings-Sicherung '$backupPath' konnte nicht geschützt werden. Diese Sicherung löschen und Verteilung fortsetzen? [j/N]"
+                } catch {
+                    $answer = ''
+                }
+            }
+            if ($PromptToRemoveInvalidBackup) {
+                if ($answer -match '^\s*(j|ja)\s*$') {
+                    try {
+                        Remove-Item -LiteralPath $backupPath -Force -ErrorAction Stop
+                        Write-Warning "Alte Settings-Sicherung gelöscht: '$backupPath'."
+                        continue
+                    } catch {
+                        Write-Warning "Alte Settings-Sicherung konnte nicht gelöscht werden: '$backupPath'."
+                    }
+                }
+                Write-Warning "Ungeschützte Settings-Sicherung bleibt bestehen: '$backupPath'. Sie kann Zugangsdaten enthalten. Die Verteilung wird fortgesetzt."
+                continue
+            }
+            throw "Eine ältere Settings-Sicherung konnte nicht geschützt werden ('$backupPath'). Der Lauf wird abgebrochen, damit kein Klartextpasswort zurückbleibt."
+        }
     }
 }
 
@@ -152,7 +176,8 @@ function Get-WindowsUpdateSettings {
         [Parameter(Mandatory)][string]$ScriptRoot,
         [Parameter(Mandatory)][string]$ScriptName,
         [string]$DefaultSettingsJson,
-        [scriptblock]$WriteLog
+        [scriptblock]$WriteLog,
+        [switch]$PromptToRemoveInvalidBackup
     )
 
     if ([string]::IsNullOrWhiteSpace($DefaultSettingsJson)) {
@@ -194,7 +219,7 @@ function Get-WindowsUpdateSettings {
     }
     foreach ($localSettingsPath in $localSettingsPaths) {
         if (Test-Path -LiteralPath $localSettingsPath -PathType Leaf) {
-            Protect-WindowsUpdateSettingsFilePassword -Path $localSettingsPath -WriteLog $WriteLog
+            Protect-WindowsUpdateSettingsFilePassword -Path $localSettingsPath -WriteLog $WriteLog -PromptToRemoveInvalidBackup:$PromptToRemoveInvalidBackup
             Protect-WindowsUpdateSettingsFileAcl -Path $localSettingsPath
             Write-CommonLog $WriteLog "Zugriffsrechte für '$([IO.Path]::GetFileName($localSettingsPath))' auf Owner, aktuelle Identität, SYSTEM und Administratoren begrenzt."
 
