@@ -225,7 +225,12 @@ $script:ExpectedModuleVersions = @{}
 if ($Serverlist.Count -gt 0 -and -not $CleanupLegacyTempOnly) {
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
     $ProgressPreference = 'SilentlyContinue'
+    $galleryNuGetAvailable = Test-WindowsUpdateGalleryNuGetProvider
+    if (-not $galleryNuGetAvailable) {
+        Write-DeployLog 'NuGet fehlt auf dem Verwaltungsserver; PSGallery-Vorabfrage entfällt. Benötigte Module werden direkt aus PSGallery bezogen.' -LogOnly
+    }
     foreach ($moduleName in @('PSWindowsUpdate', $(if ($enableWingetUpdates) { 'Microsoft.WinGet.Client' }))) {
+        if (-not $galleryNuGetAvailable) { break }
         if ([string]::IsNullOrWhiteSpace($moduleName)) { continue }
         try {
             $galleryModule = Find-Module -Name $moduleName -Repository PSGallery -ErrorAction Stop -WarningAction SilentlyContinue |
