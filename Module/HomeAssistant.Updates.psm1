@@ -381,7 +381,9 @@ function Ensure-SSHKeyOnHA {
     $target = "$User@$RemoteHost"
 
     Write-HostLog -Message ("Teste SSH-Key-Login zu {0} (BatchMode)..." -f $target) -RemoteHost $RemoteHost -LogFile $LogFile -Level Info
-    $test = @(& $SSHPath -i $KeyPath -p $Port -o BatchMode=yes $target "echo OK" 2>&1)
+    $probeArguments = @(Get-WindowsUpdateSshArguments -KeyPath $KeyPath -Port $Port -BatchMode)
+    $probeArguments += $target, 'echo OK'
+    $test = @(& $SSHPath @probeArguments 2>&1)
     $testExitCode = $LASTEXITCODE
 
     if ($testExitCode -eq 0 -and ($test -join "`n").Trim() -eq "OK") {
@@ -410,7 +412,7 @@ function Ensure-SSHKeyOnHA {
         throw "SSH-Schlüsselinstallation auf $RemoteHost fehlgeschlagen (Exitcode $installExitCode)."
     }
 
-    $test2 = @(& $SSHPath -i $KeyPath -p $Port -o BatchMode=yes $target "echo OK" 2>&1)
+    $test2 = @(& $SSHPath @probeArguments 2>&1)
     $test2ExitCode = $LASTEXITCODE
 
     if ($test2ExitCode -eq 0 -and ($test2 -join "`n").Trim() -eq "OK") {
