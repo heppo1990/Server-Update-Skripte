@@ -283,6 +283,7 @@ function Invoke-WindowsUpdateWinRMDeployment {
         [string]$OfflineModulePayloadRoot,
         [string]$DeployType,
         [switch]$CleanupLegacyTempOnly,
+        [switch]$ForceSetup,
         [Parameter(Mandatory)][string]$ExpectedDeploymentVersion,
         [bool]$ExpectedWinGetUpdateOnly = $false,
         [bool]$ExpectedChocolateyUpdateOnly = $true,
@@ -307,7 +308,7 @@ function Invoke-WindowsUpdateWinRMDeployment {
     $usedCertificate = $false
     $bootstrapCredential = $null
     try {
-        if (-not $CleanupLegacyTempOnly) {
+        if (-not $CleanupLegacyTempOnly -and -not $ForceSetup) {
             Write-DeployLog "[$Servername] Prüfe vorhandene WindowsUpdateAdm-Version und Verbindung."
             $preflight = Test-WindowsUpdateDeploymentConfiguration -Servername $Servername -DeployType $DeployType -ExpectedDeploymentVersion $ExpectedDeploymentVersion -ExpectedWinGetUpdateOnly $ExpectedWinGetUpdateOnly -ExpectedChocolateyUpdateOnly $ExpectedChocolateyUpdateOnly -ExpectedWinGetMaintenanceOnly $ExpectedWinGetMaintenanceOnly -ExpectedChocolateyMaintenanceOnly $ExpectedChocolateyMaintenanceOnly -UpdateSettings $UpdateSettings -ManagementComputerName $env:COMPUTERNAME
             if ($preflight.IsCurrent) {
@@ -997,6 +998,7 @@ function Invoke-WindowsUpdateServerDeployment {
         [string]$OfflineModulePayloadRoot,
         [string]$DeployType = "AD",
         [switch]$CleanupLegacyTempOnly,
+        [switch]$ForceSetup,
         [Parameter(Mandatory)][string]$ExpectedDeploymentVersion,
         [bool]$ExpectedWinGetUpdateOnly = $false,
         [bool]$ExpectedChocolateyUpdateOnly = $true,
@@ -1046,6 +1048,7 @@ function Invoke-WindowsUpdateServerDeployment {
                 -OfflineModulePayloadRoot $OfflineModulePayloadRoot `
                 -DeployType $DeployType `
                 -CleanupLegacyTempOnly:$CleanupLegacyTempOnly `
+                -ForceSetup:$ForceSetup `
                 -ExpectedDeploymentVersion $ExpectedDeploymentVersion `
                 -ExpectedWinGetUpdateOnly $ExpectedWinGetUpdateOnly `
                 -ExpectedChocolateyUpdateOnly $ExpectedChocolateyUpdateOnly `

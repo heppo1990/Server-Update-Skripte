@@ -26,7 +26,8 @@ param(
     [string]$TargetComputer,
     # Bereinigt ausschließlich alte, eindeutig markierte Temp-Ablagen auf den
     # Remote-Zielen und überspringt die erneute WindowsUpdateAdm-Einrichtung.
-    [switch]$CleanupLegacyTempOnly
+    [switch]$CleanupLegacyTempOnly,
+    [switch]$ForceSetup
 )
 # Ältere Windows-/PowerShell-Versionen verwenden sonst oft TLS 1.0 als Standard.
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
@@ -343,6 +344,7 @@ ForEach ($Server in $Serverlist) {
             -OfflineModulePayloadRoot $script:OfflineModulePayloadRoot `
             -DeployType                $deployTypeLabel `
             -CleanupLegacyTempOnly:$CleanupLegacyTempOnly `
+            -ForceSetup:$ForceSetup `
             -ExpectedDeploymentVersion $expectedDeploymentVersion `
             -ExpectedWinGetUpdateOnly $enableWingetUpdates `
             -ExpectedChocolateyUpdateOnly $true `

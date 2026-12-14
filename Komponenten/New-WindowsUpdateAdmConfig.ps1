@@ -412,10 +412,63 @@ try {
         Write-SetupLog "=== Alte Service-Accounts entfernen ===" "INFO"
         foreach ($legacyAccount in @('svc-updates', 'svc-wupdate-hv')) {
             if ([string]::IsNullOrWhiteSpace($legacyAccount)) { continue }
-            $existingAccount = Get-LocalUser -Name $legacyAccount -ErrorAction SilentlyContinue
+            $localUsers = @(Get-LocalUser -ErrorAction Stop)
+            $existingAccount = $localUsers | Where-Object Name -eq $legacyAccount
             if ($existingAccount) {
                 Remove-LocalUser -Name $legacyAccount -ErrorAction Stop
                 Write-SetupLog "Nicht mehr benötigter Service-Account '$legacyAccount' entfernt." "SUCCESS"
+            }
+            try {
+                $profiles = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList'
+                $profileRoot = [Environment]::ExpandEnvironmentVariables(
+                    (Get-ItemProperty -LiteralPath $profiles -Name ProfilesDirectory -ErrorAction Stop).ProfilesDirectory
+                )
+                $expectedPath = Join-Path (Resolve-Path -LiteralPath $profileRoot -ErrorAction Stop).ProviderPath $legacyAccount
+                $folder = Get-Item -LiteralPath $expectedPath -Force -ErrorAction SilentlyContinue
+                if (-not $folder) { continue }
+                if (-not $folder.PSIsContainer -or $folder.FullName -ine $expectedPath -or
+                    ($folder.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                    throw 'Profilordner ist ein Verweis oder liegt außerhalb des erwarteten Pfads.'
+                }
+                $remainingUsers = @(Get-LocalUser -ErrorAction Stop)
+                if ($remainingUsers | Where-Object Name -eq $legacyAccount) { throw 'Das lokale Konto besteht noch.' }
+                $matchingProfiles = @(Get-CimInstance -ClassName Win32_UserProfile -ErrorAction Stop |
+                    Where-Object { $_.LocalPath -ieq $expectedPath })
+                if ($matchingProfiles.Count -gt 1) { throw 'Mehrere Windows-Profile verweisen auf den Ordner.' }
+                if ($matchingProfiles.Count -eq 1) {
+                    $profile = $matchingProfiles[0]
+                    $machineSid = ($remainingUsers | Where-Object { $_.SID.Value -match '-500$' } |
+                        Select-Object -First 1 -ExpandProperty SID).AccountDomainSid
+                    if ($profile.Loaded -or $profile.Special -or -not $machineSid -or
+                        $profile.SID -notlike "$($machineSid.Value)-*" -or
+                        ($remainingUsers | Where-Object { $_.SID.Value -eq $profile.SID })) {
+                        throw 'Das Profil ist geladen, gehört zu einem bestehenden Konto oder ist kein lokales Benutzerprofil.'
+                    }
+                    Remove-CimInstance -InputObject $profile -ErrorAction Stop
+                } else {
+                    $registeredPath = Get-ChildItem -LiteralPath $profiles -ErrorAction Stop | Where-Object {
+                        $entry = Get-ItemProperty -LiteralPath $_.PSPath -ErrorAction Stop
+                        $value = $entry.PSObject.Properties['ProfileImagePath']
+                        $value -and [Environment]::ExpandEnvironmentVariables([string]$value.Value).TrimEnd('\') -ieq $expectedPath
+                    }
+                    if ($registeredPath) { throw 'Windows führt den Ordner noch in der Profilliste.' }
+                    # Reine Verzeichnisreste nur entfernen, wenn der Baum keine Verweise enthält.
+                    $pendingDirectories = [System.Collections.Generic.Stack[string]]::new()
+                    $pendingDirectories.Push($folder.FullName)
+                    while ($pendingDirectories.Count -gt 0) {
+                        foreach ($entry in Get-ChildItem -LiteralPath $pendingDirectories.Pop() -Force -ErrorAction Stop) {
+                            if ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+                                throw 'Der unregistrierte Profilordner enthält einen Dateisystemverweis.'
+                            }
+                            if ($entry.PSIsContainer) { $pendingDirectories.Push($entry.FullName) }
+                        }
+                    }
+                    Remove-Item -LiteralPath $folder.FullName -Recurse -Force -ErrorAction Stop
+                }
+                if (Test-Path -LiteralPath $expectedPath) { throw 'Der Profilordner ist noch vorhanden.' }
+                Write-SetupLog "Verwaistes Profil '$expectedPath' entfernt." "SUCCESS"
+            } catch {
+                Write-SetupLog "Profil von '$legacyAccount' konnte nicht sicher bereinigt werden: $($_.Exception.Message)" "WARN"
             }
         }
     } else {
