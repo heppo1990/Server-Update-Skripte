@@ -934,7 +934,7 @@ exit `$process.ExitCode
 <?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <Principals>
-    <Principal id="System"><UserId>S-1-5-18</UserId><LogonType>ServiceAccount</LogonType><RunLevel>HighestAvailable</RunLevel></Principal>
+    <Principal id="System"><UserId>S-1-5-18</UserId><RunLevel>HighestAvailable</RunLevel></Principal>
   </Principals>
   <Settings>
     <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
@@ -945,7 +945,7 @@ exit `$process.ExitCode
 </Task>
 "@
             [IO.File]::WriteAllText($taskXmlPath, $taskXml, [Text.Encoding]::Unicode)
-            $createOutput = & $schtasks /Create /TN $taskName /XML $taskXmlPath /F 2>&1
+            $createOutput = & $schtasks /Create /TN $taskName /XML $taskXmlPath /RU SYSTEM /F 2>&1
             if ($LASTEXITCODE -ne 0) {
                 throw "Die JEA-Finalisierungsaufgabe konnte mit schtasks.exe nicht erstellt werden: $((@($createOutput) -join ' ').Trim())"
             }
