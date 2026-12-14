@@ -919,19 +919,33 @@ try {
             if (-not (Test-Path -LiteralPath $schtasks -PathType Leaf)) {
                 throw 'Weder ScheduledTasks-Cmdlets noch schtasks.exe sind verfügbar.'
             }
-            $startAt = (Get-Date).AddMinutes(1)
-            $startDate = $startAt.ToString('MM/dd/yyyy', [Globalization.CultureInfo]::InvariantCulture)
-            $startTime = $startAt.ToString('HH:mm', [Globalization.CultureInfo]::InvariantCulture)
             $launcherPath = Join-Path $PSScriptRoot 'Finalize-JEA.ps1'
             $launcherSource = @"
 `$ErrorActionPreference = 'Stop'
 `$process = Start-Process -FilePath '$($localPowerShell.Replace("'", "''"))' -ArgumentList '$($arguments.Replace("'", "''"))' -Wait -PassThru -WindowStyle Hidden
 exit `$process.ExitCode
 "@
-            $taskCommand = '"{0}" -NoProfile -ExecutionPolicy Bypass -File "{1}"' -f $localPowerShell, $launcherPath
-            if ($taskCommand.Length -gt 261) { throw 'Der kurze Aufruf der JEA-Finalisierung überschreitet das schtasks.exe-Limit.' }
             [IO.File]::WriteAllText($launcherPath, $launcherSource, [Text.UTF8Encoding]::new($true))
-            $createOutput = & $schtasks /Create /TN $taskName /SC ONCE /SD $startDate /ST $startTime /RU SYSTEM /RL HIGHEST /TR $taskCommand /F 2>&1
+            # Die Aufgabe startet über /Run. Ein Trigger mit lokalisiertem Datum ist dafür überflüssig.
+            $taskXmlPath = Join-Path $PSScriptRoot 'Finalize-JEA.xml'
+            $taskExeXml = [Security.SecurityElement]::Escape($localPowerShell)
+            $taskArgsXml = [Security.SecurityElement]::Escape(('-NoProfile -ExecutionPolicy Bypass -File "{0}"' -f $launcherPath))
+            $taskXml = @"
+<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <Principals>
+    <Principal id="System"><UserId>S-1-5-18</UserId><LogonType>ServiceAccount</LogonType><RunLevel>HighestAvailable</RunLevel></Principal>
+  </Principals>
+  <Settings>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <AllowStartOnDemand>true</AllowStartOnDemand>
+  </Settings>
+  <Actions Context="System"><Exec><Command>$taskExeXml</Command><Arguments>$taskArgsXml</Arguments></Exec></Actions>
+</Task>
+"@
+            [IO.File]::WriteAllText($taskXmlPath, $taskXml, [Text.Encoding]::Unicode)
+            $createOutput = & $schtasks /Create /TN $taskName /XML $taskXmlPath /F 2>&1
             if ($LASTEXITCODE -ne 0) {
                 throw "Die JEA-Finalisierungsaufgabe konnte mit schtasks.exe nicht erstellt werden: $((@($createOutput) -join ' ').Trim())"
             }
