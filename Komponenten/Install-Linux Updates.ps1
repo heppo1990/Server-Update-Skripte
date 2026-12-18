@@ -41,7 +41,7 @@ if (Test-Path -LiteralPath $scriptUpdatePath -PathType Leaf) {
     }
 }
 if ($scriptUpdateLoaded) {
-    Invoke-ServerUpdateScripts -ScriptPath $PSCommandPath -BoundParameters $PSBoundParameters -RemainingArguments $args
+    Invoke-ServerUpdateScripts -ScriptPath $PSCommandPath -BoundParameters $PSBoundParameters
 }
 $modulePath = Join-Path (Join-Path $repositoryRoot 'Module') 'Linux.Updates.psm1'
 Import-Module -Name $modulePath -Force -ErrorAction Stop
