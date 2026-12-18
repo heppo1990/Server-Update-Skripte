@@ -26,9 +26,7 @@
 		"TargetComputers": "Server",
 		"AdditionalComputers": [
 		],
-		"HypervisorComputers": [
-			"SrvHV01"
-		],
+		"HypervisorComputers": [],
 		"ClientCertThumbprint": "",
 		"DeferredUpdateCategories": [
 			"Exchange Server",

@@ -110,6 +110,10 @@ function Write-DeployLog {
     Write-WindowsUpdateConsoleLine -Message $Message -ForegroundColor $color -AlreadyFiltered
 }
 
+if (Get-Command -Name Update-ServerUpdateSettingsDefaults -CommandType Function -ErrorAction SilentlyContinue) {
+    Update-ServerUpdateSettingsDefaults -ScriptRoot $PSScriptRoot
+}
+
 $Settings = Get-WindowsUpdateSettings -ScriptRoot $PSScriptRoot -ScriptName $ScriptName -PromptToRemoveInvalidBackup
 $UpdateSettings = $Settings.UpdateSettings
 $enableWingetUpdates = if ($UpdateSettings.PSObject.Properties['EnableWingetUpdates']) { [bool]$UpdateSettings.EnableWingetUpdates } else { $true }

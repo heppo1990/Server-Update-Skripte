@@ -434,6 +434,44 @@ function Convert-ServerUpdateLegacySettings {
     return $migrated
 }
 
+function Remove-ServerUpdateUnusedSettings {
+    param($Settings, $Defaults)
+
+    $removed = 0
+    foreach ($sectionName in @('LinuxSettings', 'HomeAssistantSettings', 'MailSettings')) {
+        $activationKey = if ($sectionName -eq 'LinuxSettings') { 'Hosts' } else { 'Host' }
+        $section = $Settings.PSObject.Properties[$sectionName]
+        $defaultSection = $Defaults.PSObject.Properties[$sectionName]
+        $localActivation = if ($section -and $section.Value) { $section.Value.PSObject.Properties[$activationKey] }
+        $inheritedActivation = if ($defaultSection -and $defaultSection.Value) { $defaultSection.Value.PSObject.Properties[$activationKey] }
+        $configured = if ($sectionName -eq 'LinuxSettings') {
+            ($localActivation -and @($localActivation.Value | Where-Object { $null -ne $_ }).Count -gt 0) -or
+                ($inheritedActivation -and @($inheritedActivation.Value | Where-Object { $null -ne $_ }).Count -gt 0)
+        } else {
+            ($localActivation -and -not [string]::IsNullOrWhiteSpace([string]$localActivation.Value)) -or
+                ($inheritedActivation -and -not [string]::IsNullOrWhiteSpace([string]$inheritedActivation.Value))
+        }
+        if ($section -and -not $configured) {
+            $Settings.PSObject.Properties.Remove($sectionName)
+            $removed++
+        }
+        if (-not $section -or -not $configured) { $Defaults.PSObject.Properties.Remove($sectionName) }
+    }
+
+    $localUpdate = $Settings.PSObject.Properties['UpdateSettings']
+    $defaultUpdate = $Defaults.PSObject.Properties['UpdateSettings']
+    foreach ($name in @('AdditionalComputers', 'HypervisorComputers')) {
+        $localList = if ($localUpdate -and $localUpdate.Value) { $localUpdate.Value.PSObject.Properties[$name] }
+        $inheritedList = if ($defaultUpdate -and $defaultUpdate.Value) { $defaultUpdate.Value.PSObject.Properties[$name] }
+        if ($localList -and -not $localList.Value -and -not ($inheritedList -and $inheritedList.Value)) {
+            $localUpdate.Value.PSObject.Properties.Remove($name)
+            $removed++
+        }
+        if ($defaultUpdate -and $defaultUpdate.Value) { $defaultUpdate.Value.PSObject.Properties.Remove($name) }
+    }
+    return $removed
+}
+
 function Update-ServerUpdateSettingsDefaults {
     param([Parameter(Mandatory)][string]$ScriptRoot)
 
@@ -489,9 +527,8 @@ function Update-ServerUpdateSettingsDefaults {
             $backupSettings = Copy-ServerUpdateJsonValue -Value $settings
             # Skriptspezifische Dateien erhalten fehlende Werte aus der effektiven
             # gemeinsamen Konfiguration; ihre bereits gesetzten Werte bleiben maßgeblich.
-            $fileDefaults = $defaults
+            $fileDefaults = Copy-ServerUpdateJsonValue -Value $defaults
             if ($settingsPath -ine $generalSettingsPath -and (Test-Path -LiteralPath $generalSettingsPath -PathType Leaf)) {
-                $fileDefaults = Copy-ServerUpdateJsonValue -Value $defaults
                 $generalSettings = Get-Content -LiteralPath $generalSettingsPath -Raw -Encoding UTF8 | ConvertFrom-Json -ErrorAction Stop
                 Merge-ServerUpdateJsonProperties -Destination $fileDefaults -Overrides $generalSettings
             }
@@ -501,6 +538,7 @@ function Update-ServerUpdateSettingsDefaults {
             $removedCount = Remove-ServerUpdateObsoleteJsonProperties -Value $settings
 
             $legacyMigrationCount = Convert-ServerUpdateLegacySettings -Settings $settings -Path $settingsPath
+            $unusedCount = Remove-ServerUpdateUnusedSettings -Settings $settings -Defaults $fileDefaults
             $addedCount = Add-ServerUpdateMissingJsonProperties -Destination $settings -Defaults $fileDefaults
             $orderedSettings = Convert-ServerUpdateJsonToDefaultOrder -Value $settings -Defaults $fileDefaults
             $currentCompactJson = ConvertTo-Json -InputObject $settings -Depth 100 -Compress
@@ -510,7 +548,7 @@ function Update-ServerUpdateSettingsDefaults {
             $updatedJson = Format-ServerUpdateJsonArrays -Json (ConvertTo-Json -InputObject $orderedSettings -Depth 100)
             # Reine Whitespace-/Einrückungsunterschiede lösen keine Migration
             # aus. Das verhindert wiederholte Sicherungen bei jeder Ausführung.
-            if ($addedCount -eq 0 -and $removedCount -eq 0 -and $legacyMigrationCount -eq 0 -and -not $orderChanged -and -not $passwordWasProtected) { continue }
+            if ($addedCount -eq 0 -and $removedCount -eq 0 -and $unusedCount -eq 0 -and $legacyMigrationCount -eq 0 -and -not $orderChanged -and -not $passwordWasProtected) { continue }
 
             # Eindeutiger Name: Auch parallele Update-Läufe überschreiben keine Sicherung.
             $backupDirectory = Join-Path $ScriptRoot 'Sicherungen'
@@ -540,7 +578,7 @@ function Update-ServerUpdateSettingsDefaults {
             if (-not (Test-Path -LiteralPath $backupPath -PathType Leaf) -or -not (Test-Path -LiteralPath $settingsPath -PathType Leaf)) {
                 throw 'Einstellungsdatei oder Sicherung fehlt nach dem atomaren Austausch.'
             }
-            Write-Host ("{0} fehlende Standard-Einstellung(en) ergänzt, {1} veraltete Einstellung(en) entfernt und {2} Legacy-Einstellung(en) konvertiert; Sicherung: {3}" -f $addedCount, $removedCount, $legacyMigrationCount, $backupPath) -ForegroundColor Cyan
+            Write-Host ("{0} fehlende Standard-Einstellung(en) ergänzt, {1} veraltete Einstellung(en) entfernt und {2} Legacy-Einstellung(en) konvertiert und {3} ungenutzte entfernt; Sicherung: {4}" -f $addedCount, $removedCount, $legacyMigrationCount, $unusedCount, $backupPath) -ForegroundColor Cyan
         }
         catch {
             Write-ServerUpdateUpdaterDiagnostic -Operation 'Settings migrieren' -ErrorRecord $_ -Context ([IO.Path]::GetFileName($settingsPath))

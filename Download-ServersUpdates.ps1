@@ -568,11 +568,11 @@ if ($mailBlock -ne $null) {
     Add-Member -InputObject $MailSettings -NotePropertyName 'Sender' -NotePropertyValue "Updates@$mailSafeName.de" -Force
   }
 }
-if ($doSendMail) {
+if ($doSendMail -and -not [string]::IsNullOrWhiteSpace([string]$MailSettings.Host)) {
   Write-ScriptLog "Versende HTML-Report (Betreff: $($MailSettings.Subject))"
   $null = Send-WindowsUpdateHtmlMail -MailSettings $MailSettings -Subject $MailSettings.Subject -HtmlBody $RepBody -WriteLog { param($message) Write-ScriptLog $message }
 } else {
-  Write-ScriptLog "Kein Mailversand (SendMail=false fuer Download)."
+  Write-ScriptLog "Kein Mailversand (deaktiviert oder kein SMTP-Host) fuer Download."
 }
 
 # Report speichern
