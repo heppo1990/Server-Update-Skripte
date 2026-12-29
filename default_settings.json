@@ -11,6 +11,8 @@
         "ParallelTargets": 3,
 		"ClearUpdateCacheBeforeCheck": false,
 		"EnableWingetUpdates": true,
+		"WingetExcludedPackageIds": ["FineprintSoftware.FinePrint", "FineprintSoftware.pdfFactory"],
+		"WingetExcludedPackageIdsByTarget": {},
 		"CheckWingetUserUpdates": true,
 		"EnableChocolateyUpdates": true,
 		"ScheduledCheck": {

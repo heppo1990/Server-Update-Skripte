@@ -195,6 +195,12 @@ function Get-WindowsUpdateSettings {
     }
 
     $settings = $DefaultSettingsJson | ConvertFrom-Json
+    $defaultUpdateSettings = $settings.PSObject.Properties['UpdateSettings']
+    if ($defaultUpdateSettings -and $defaultUpdateSettings.Value) {
+        # Die Paket-IDs in der Vorlage sind Beispiele. Nur lokale Sperren gelten.
+        $defaultUpdateSettings.Value.PSObject.Properties.Remove('WingetExcludedPackageIds')
+        $defaultUpdateSettings.Value.PSObject.Properties.Remove('WingetExcludedPackageIdsByTarget')
+    }
     $defaultMailSettingsProperty = $settings.PSObject.Properties['MailSettings']
     $defaultAuthPassProperty = if ($defaultMailSettingsProperty -and $defaultMailSettingsProperty.Value) { $defaultMailSettingsProperty.Value.PSObject.Properties['AuthPass'] } else { $null }
     if ($defaultAuthPassProperty -and -not [string]::IsNullOrEmpty([string]$defaultAuthPassProperty.Value) -and
@@ -264,7 +270,20 @@ function Get-WindowsUpdateSettings {
                     if ($sourceSection.PSObject.Properties['RebootIntervalMinutes']) { continue }
                     $propertyName = 'RebootIntervalMinutes'
                 }
-                Add-Member -InputObject $targetSection -NotePropertyName $propertyName -NotePropertyValue $property.Value -Force
+                $value = $property.Value
+                if ($sectionName -eq 'UpdateSettings' -and $propertyName -eq 'WingetExcludedPackageIds') {
+                    $previous = $targetSection.PSObject.Properties[$propertyName]
+                    if ($previous) { $value = @($previous.Value) + @($value) }
+                } elseif ($sectionName -eq 'UpdateSettings' -and $propertyName -eq 'WingetExcludedPackageIdsByTarget') {
+                    $previous = $targetSection.PSObject.Properties[$propertyName]
+                    if ($previous -and $previous.Value -and $value) {
+                        $combined = @{}
+                        foreach ($target in $previous.Value.PSObject.Properties) { $combined[$target.Name] = @($target.Value) }
+                        foreach ($target in $value.PSObject.Properties) { $combined[$target.Name] = @($combined[$target.Name]) + @($target.Value) }
+                        $value = [pscustomobject]$combined
+                    } elseif ($previous -and $previous.Value) { $value = $previous.Value }
+                }
+                Add-Member -InputObject $targetSection -NotePropertyName $propertyName -NotePropertyValue $value -Force
             }
         }
     }

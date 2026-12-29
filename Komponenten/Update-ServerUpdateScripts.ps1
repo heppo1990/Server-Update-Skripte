@@ -469,6 +469,22 @@ function Remove-ServerUpdateUnusedSettings {
         }
         if ($defaultUpdate -and $defaultUpdate.Value) { $defaultUpdate.Value.PSObject.Properties.Remove($name) }
     }
+    foreach ($name in @('WingetExcludedPackageIds', 'WingetExcludedPackageIdsByTarget')) {
+        if ($defaultUpdate -and $defaultUpdate.Value) { $defaultUpdate.Value.PSObject.Properties.Remove($name) }
+        $property = if ($localUpdate -and $localUpdate.Value) { $localUpdate.Value.PSObject.Properties[$name] }
+        if (-not $property) { continue }
+        if ($name -eq 'WingetExcludedPackageIdsByTarget' -and $property.Value -is [pscustomobject]) {
+            foreach ($target in @($property.Value.PSObject.Properties)) {
+                if (-not @($target.Value | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) }).Count) {
+                    $property.Value.PSObject.Properties.Remove($target.Name)
+                    $removed++
+                }
+            }
+            if (@($property.Value.PSObject.Properties).Count -gt 0) { continue }
+        } elseif (@($property.Value | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) }).Count -gt 0) { continue }
+        $localUpdate.Value.PSObject.Properties.Remove($name)
+        $removed++
+    }
     return $removed
 }
 

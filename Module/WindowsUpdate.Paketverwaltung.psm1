@@ -427,6 +427,19 @@ function Resolve-WindowsUpdateJeaChocolateyResults {
 
 
 
+function Get-WindowsUpdateWingetExcludedPackageIds {
+    param([Parameter(Mandatory)]$UpdateSettings, [Parameter(Mandatory)][string]$ComputerName)
+
+    $globalIds = $UpdateSettings.PSObject.Properties['WingetExcludedPackageIds']
+    $targetMap = $UpdateSettings.PSObject.Properties['WingetExcludedPackageIdsByTarget']
+    $targetIds = if ($targetMap -and $targetMap.Value) { $targetMap.Value.PSObject.Properties[$ComputerName] }
+    $ids = @(
+        if ($globalIds) { $globalIds.Value }
+        if ($targetIds) { $targetIds.Value }
+    )
+    $ids | ForEach-Object { ([string]$_).Trim() } | Where-Object { $_ } | Select-Object -Unique
+}
+
 function Invoke-WindowsUpdatePackageManagers {
     param(
         [Parameter(Mandatory)][string]$ComputerName,
@@ -1701,6 +1714,7 @@ catch {
 $ErrorActionPreference = 'Stop'
 $resultPath = __RESULT_PATH__
 $progressPath = __PROGRESS_PATH__
+$excludedPackageIds = @(__EXCLUDED_IDS__ -split ',')
 $query = [ordered]@{ Success = $false; Output = ''; ExitCode = -1; Error = ''; Packages = @(); AccountIsAdministratorMember = $false; TokenIsElevated = $false }
 try {
     $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
@@ -1775,7 +1789,7 @@ try {
             }
             if ([string]::IsNullOrWhiteSpace([string]$line)) { break }
             $match = [regex]::Match([string]$line, $packagePattern)
-            if (-not $match.Success) { continue }
+            if (-not $match.Success -or $match.Groups['Id'].Value -in $excludedPackageIds) { continue }
             $packagesToInstall += [ordered]@{
                 Name = $match.Groups['Name'].Value.Trim()
                 Id = $match.Groups['Id'].Value
@@ -1854,6 +1868,8 @@ finally {
 '@
                 $queryScript = $queryScript.Replace('__RESULT_PATH__', $resultPathJson)
                 $queryScript = $queryScript.Replace('__PROGRESS_PATH__', $progressPathJson)
+                $excludedLiteral = "'" + $ExcludedWinGetIds.Replace("'", "''") + "'"
+                $queryScript = $queryScript.Replace('__EXCLUDED_IDS__', $excludedLiteral)
                 $installUpdatesLiteral = if ($InstallUpdates) { '$true' } else { '$false' }
                 $queryScript = $queryScript.Replace('__INSTALL_UPDATES__', $installUpdatesLiteral)
                 $encodedQuery = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($queryScript))
@@ -3062,7 +3078,8 @@ Add-AppxPackage -Path $quotedBundlePath -DependencyPath `$dependencies -ForceUpd
                     }
                 }
                 $excludedIdList = @($ExcludedWinGetIds -split ',' | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
-                if ($ExecutionMode -eq 'Install' -and $excludedIdList.Count -gt 0 -and $packageLines.Count -gt 0) {
+                $excludedPackagesFound = $false
+                if ($excludedIdList.Count -gt 0 -and $packageLines.Count -gt 0) {
                     $eligiblePackageLines = @()
                     foreach ($candidatePackageLine in $packageLines) {
                         $candidateMatch = [regex]::Match(
@@ -3071,10 +3088,11 @@ Add-AppxPackage -Path $quotedBundlePath -DependencyPath `$dependencies -ForceUpd
                             [System.Text.RegularExpressions.RegexOptions]::IgnoreCase
                         )
                         if ($candidateMatch.Success -and [string]$candidateMatch.Groups['Id'].Value -in $excludedIdList) {
+                            $excludedPackagesFound = $true
                             $result += [PSCustomObject]@{
                                 Manager='Winget'; Available=$true; Success=$true; Skipped=$true
-                                SkipReason="Paket '$($candidateMatch.Groups['Id'].Value)' wurde bereits im Verwaltungsserver-Vorabpfad behandelt und wird in diesem Installationslauf nicht erneut gestartet."
-                                ExitCode=0; Packages=@($candidatePackageLine); AvailableOutput=$availableOutput; ActionOutput=''
+                                SkipReason="Paket '$($candidateMatch.Groups['Id'].Value)' ist für diesen Lauf gesperrt (verfügbar: $($candidateMatch.Groups['AvailableVersion'].Value))"; ExcludedById=$true
+                                ExitCode=0; Packages=@(); AvailableOutput=$availableOutput; ActionOutput=''
                             }
                         }
                         else { $eligiblePackageLines += $candidatePackageLine }
@@ -3095,7 +3113,7 @@ Add-AppxPackage -Path $quotedBundlePath -DependencyPath `$dependencies -ForceUpd
                 # enden mit ihrer Paketquelle (winget oder msstore); Status- und
                 # Lizenztexte tun dies nicht. Quellenfehler können ebenfalls
                 # mit "winget" enden und dürfen daher nicht als Paket gelten.
-                if ($ExecutionMode -eq 'Check' -and $packageLines.Count -eq 0 -and $sourceFailureLines.Count -eq 0) {
+                if ($ExecutionMode -eq 'Check' -and -not $excludedPackagesFound -and $packageLines.Count -eq 0 -and $sourceFailureLines.Count -eq 0) {
                     if ($RequestWinGetSourceReset -or $SourcePackageRefreshPerformed) {
                         # Die äußere Wiederholungslogik hat Quellenreset oder
                         # Quellenpaketprüfung bereits ausgeführt. Eine weiterhin

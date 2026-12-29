@@ -725,7 +725,7 @@ elseif ($shouldPreflightManagementPowerShell -and ($wingetEnabledForManagement -
   Write-ScriptLog "Prüfe vorab auf ein PowerShell-7-Update für den Verwaltungsserver $env:COMPUTERNAME..."
   $managementPowerShellHandoffStarted = $false
   try {
-    $managementPreflightResults = @(Invoke-WindowsUpdatePackageManagers -ComputerName $env:COMPUTERNAME -Mode Check -EnableWinget $wingetEnabledForManagement -EnableChocolatey $chocolateyEnabledForManagement -WriteLog { param($message, $logOnly = $false) Write-ScriptLog $message -LogOnly })
+    $managementPreflightResults = @(Invoke-WindowsUpdatePackageManagers -ComputerName $env:COMPUTERNAME -Mode Check -ExcludeWinGetIds @(Get-WindowsUpdateWingetExcludedPackageIds -UpdateSettings $UpdateSettings -ComputerName $env:COMPUTERNAME) -EnableWinget $wingetEnabledForManagement -EnableChocolatey $chocolateyEnabledForManagement -WriteLog { param($message, $logOnly = $false) Write-ScriptLog $message -LogOnly })
     $managementPowerShellCandidates = @()
     $managementPreflightFailures = @()
     foreach ($managerName in @('Winget', 'Chocolatey')) {
@@ -1384,7 +1384,8 @@ ForEach ($Server in $ServerADList) {
 
         # Package-Manager-Updates
         $localManagementTargets = @($env:COMPUTERNAME, $ComputerFQDN, [System.Net.Dns]::GetHostName())
-        $excludedWinGetIds = if ($localManagementTargets -contains $Servername) { @($script:ManagementPowerShellUpdateExcludeId) } else { @() }
+        $excludedWinGetIds = @(Get-WindowsUpdateWingetExcludedPackageIds -UpdateSettings $UpdateSettings -ComputerName $Servername)
+        if ($localManagementTargets -contains $Servername) { $excludedWinGetIds += @($script:ManagementPowerShellUpdateExcludeId) }
         $excludedChocolateyIds = if ($localManagementTargets -contains $Servername) { @($script:ManagementPowerShellUpdateExcludeChocolateyId) } else { @() }
         $packageRebootRequired = $false
         $packageResults = @(Invoke-PackageManagerUpdates -Servername $Servername -AuthInfo $svcCredential -ExcludeWinGetIds $excludedWinGetIds -ExcludeChocolateyIds $excludedChocolateyIds)

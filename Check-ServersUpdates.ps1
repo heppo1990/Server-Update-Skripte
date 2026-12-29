@@ -959,7 +959,7 @@ ForEach ($Server in $ServerADList) {
           if ($script:IsLocalSystemRun) {
             $packageResults = @()
           } else {
-            $packageResults = @(Invoke-WindowsUpdatePackageManagers -ComputerName $Servername -AuthInfo $svcCredential -Mode Check -EnableWinget $targetEnableWinget -EnableChocolatey $enableChocolateyUpdates -IncludeInteractiveUserUpdates $checkWingetUserUpdates -WriteLog { param($message, $logOnly = $false) Write-ScriptLog $message ([bool]$logOnly) })
+            $packageResults = @(Invoke-WindowsUpdatePackageManagers -ComputerName $Servername -AuthInfo $svcCredential -Mode Check -ExcludeWinGetIds @(Get-WindowsUpdateWingetExcludedPackageIds -UpdateSettings $UpdateSettings -ComputerName $Servername) -EnableWinget $targetEnableWinget -EnableChocolatey $enableChocolateyUpdates -IncludeInteractiveUserUpdates $checkWingetUserUpdates -WriteLog { param($message, $logOnly = $false) Write-ScriptLog $message ([bool]$logOnly) })
             if (-not $targetEnableWinget -and $skipWingetReason) {
               $packageResults = @($packageResults | Where-Object { $_.Manager -ne 'Winget' })
             }
@@ -983,6 +983,9 @@ ForEach ($Server in $ServerADList) {
           if ($packageResult.Skipped) {
             if ($packageOutputWritten) { Write-ScriptLog '' }
             $skipReason = if ([string]::IsNullOrWhiteSpace([string]$packageResult.SkipReason)) { 'ohne Angabe eines Grundes' } else { [string]$packageResult.SkipReason }
+            if ($packageResult.PSObject.Properties['ExcludedById'] -and $packageResult.ExcludedById) {
+              $RepBody += "<div class='info-box'>WinGet auf $([Net.WebUtility]::HtmlEncode($Servername)) übersprungen: $([Net.WebUtility]::HtmlEncode($skipReason)).</div>"
+            }
             Write-ScriptLog "$($packageResult.Manager)-Prüfung auf ${Servername} übersprungen: $skipReason." ($packageResult.Manager -eq 'Chocolatey' -and $packageResult.ExitCode -eq 9009)
             $packageOutputWritten = $true
             continue
