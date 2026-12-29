@@ -610,7 +610,18 @@ try {
                     }
                     Write-SetupLog 'Vorhandene WinRM-HTTPS-Bindung eindeutig bestätigt; Clientzertifikataushandlung wird wieder aktiviert.' 'INFO'
                 }
-                $netshArguments = @('http', 'update', 'sslcert', 'ipport=0.0.0.0:5986', 'clientcertnegotiation=enable')
+                $certificateStoreName = $certificateStoreMatch.Groups[1].Value
+                if ($certificateStoreName -ieq '(null)') { $certificateStoreName = 'MY' }
+                $boundCertificatePath = "Cert:\LocalMachine\$certificateStoreName\$certificateHash"
+                $boundCertificate = Get-Item -LiteralPath $boundCertificatePath -ErrorAction Stop
+                if (-not $boundCertificate.HasPrivateKey) {
+                    throw "Das WinRM-Serverzertifikat in '$boundCertificatePath' besitzt keinen privaten Schlüssel."
+                }
+                $netshArguments = @(
+                    'http', 'update', 'sslcert', 'ipport=0.0.0.0:5986',
+                    "certhash=$certificateHash", "appid=$applicationId", "certstorename=$certificateStoreName",
+                    'clientcertnegotiation=enable'
+                )
                 $updateOutput = @(& "$env:SystemRoot\System32\netsh.exe" @netshArguments 2>&1)
                 $updateExitCode = $LASTEXITCODE
                 if ($updateExitCode -ne 0) {
