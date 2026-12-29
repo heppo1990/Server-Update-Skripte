@@ -3,7 +3,7 @@
 }
 
 function Get-WindowsUpdateScriptsVersion {
-    '5.3.26'
+    '5.3.27'
 }
 
 function Test-WindowsUpdateCertificateRunAsCompatibility {
@@ -35,6 +35,7 @@ function Test-WindowsUpdateDeploymentRequirement {
     $parameters.ScriptBlock = { Get-WindowsUpdateAdmDeploymentStatus -ErrorAction Stop }
     [void]$parameters.Remove('ArgumentList')
     $parameters.ErrorAction = 'Stop'
+    $status = $null
     $actual = ''
     try {
         $status = Invoke-Command @parameters
@@ -53,12 +54,12 @@ function Test-WindowsUpdateDeploymentRequirement {
             }
             $actual = [string](Invoke-Command @parameters)
         } catch {
-            return [pscustomobject]@{ RequiresDeployment=$true; Skipped=$false; Version=''; ExpectedVersion=$expected; Reason=('Bereitstellungsstatus nicht lesbar: ' + $_.Exception.Message) }
+            return [pscustomobject]@{ RequiresDeployment=$true; Skipped=$false; Status=$status; Version=''; ExpectedVersion=$expected; Reason=('Bereitstellungsstatus nicht lesbar: ' + $_.Exception.Message) }
         }
     }
     $current = Test-WindowsUpdateAdmVersion -Actual $actual -Expected $expected
     $reason = if ($current) { '' } else { "WindowsUpdateAdm-Version '$actual' weicht vom erforderlichen Stand '$expected' ab; Verteilung ausführen." }
-    [pscustomobject]@{ RequiresDeployment=(-not $current); Skipped=$false; Version=$actual; ExpectedVersion=$expected; Reason=$reason }
+    [pscustomobject]@{ RequiresDeployment=(-not $current); Skipped=$false; Status=$status; Version=$actual; ExpectedVersion=$expected; Reason=$reason }
 }
 function New-WindowsUpdateDeploymentNotice {
     param([string[]]$Targets, [Parameter(Mandatory)][string]$ScriptRoot, [Parameter(Mandatory)][string]$ManagementServer)

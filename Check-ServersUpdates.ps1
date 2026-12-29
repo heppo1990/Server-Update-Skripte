@@ -609,25 +609,65 @@ ForEach ($Server in $ServerADList) {
         # zentral; AD-Ziele bleiben bei Kerberos ohne Zertifikat.
         $remoting = Initialize-WindowsUpdateRemoting -UpdateSettings $UpdateSettings -TargetComputer $Servername -IsNonAdTarget ([bool]($Server.IsAdditional -or $Server.IsHypervisor)) -WriteLog { param($message) Write-ScriptLog $message }
         $svcCredential = $remoting.AuthInfo
+        $deploymentStatus = $null
+        if ($script:IsLocalSystemRun) {
+          # Die SYSTEM-Rolle im JEA-Endpunkt darf nur Windows-Updates
+          # abfragen. Der Verteilungsstatus ist in diesem Aufgabenkontext
+          # nicht verfügbar und darf daher keinen falschen Handlungsbedarf
+          # in Konsole oder Mail erzeugen.
+          Write-ScriptLog "WindowsUpdateAdm-Statusprüfung auf $Servername im SYSTEM-Aufgabenlauf ausgelassen; geprüft wird die Windows-Update-Abfrage über JEA." $true
+        } else {
+          $deploymentStatusParams = @{
+            ComputerName      = $Servername
+            ConfigurationName = 'WindowsUpdateAdm'
+            ScriptBlock       = { Get-WindowsUpdateAdmDeploymentStatus }
+            ErrorAction       = 'Stop'
+          }
+          if ($svcCredential) {
+            $deploymentAuth = New-WindowsUpdateInvokeCommandParams -ComputerName $Servername -AuthInfo $svcCredential -ConfigurationName 'WindowsUpdateAdm'
+            foreach ($k in $deploymentAuth.Keys) { if ($k -ne 'ComputerName') { $deploymentStatusParams[$k] = $deploymentAuth[$k] } }
+          }
+          $deploymentRequirement = Test-WindowsUpdateDeploymentRequirement -InvokeParameters $deploymentStatusParams
+          $deploymentStatus = $deploymentRequirement.Status
+          if ($deploymentRequirement.RequiresDeployment) {
+            Add-CheckRedistributionNotice -Target $Servername -Reason $deploymentRequirement.Reason
+          } else {
+            Write-ScriptLog "WindowsUpdateAdm-Version $($deploymentRequirement.Version) auf $Servername ist aktuell." $true
+          }
+        }
+
         $targetEnableWinget = $enableWingetUpdates
         $skipWingetReason = ''
-        if ($targetEnableWinget) {
+        if ($targetEnableWinget -and -not $script:IsLocalSystemRun) {
           try {
-            $targetOsInfo = Get-WindowsUpdateTargetOperatingSystem -ComputerName $Servername -AuthInfo $svcCredential -TimeoutSeconds 60 `
-              -WriteLog { param($message) Write-ScriptLog $message $true }
-            Write-ScriptLog "Betriebssystem auf $Servername erkannt: $($targetOsInfo.Caption); Version $($targetOsInfo.Version); Build $($targetOsInfo.BuildNumber); ProductType $($targetOsInfo.ProductType)." $true
-            if ($targetOsInfo.InstallationType -eq 'Server Core') {
+            $buildProperty = if ($deploymentStatus) { $deploymentStatus.PSObject.Properties['TargetBuild'] }
+            $coreProperty = if ($deploymentStatus) { $deploymentStatus.PSObject.Properties['ServerCore'] }
+            $targetBuild = 0
+            if ($buildProperty -and [int]::TryParse([string]$buildProperty.Value, [ref]$targetBuild) -and
+                $targetBuild -gt 0 -and $coreProperty -and $coreProperty.Value -is [bool]) {
+              $isServerCore = $coreProperty.Value
+              Write-ScriptLog "Betriebssystemstatus auf $Servername aus JEA: Build $targetBuild, Server Core: $isServerCore." $true
+            } else {
+              $targetOsInfo = Get-WindowsUpdateTargetOperatingSystem -ComputerName $Servername -AuthInfo $svcCredential -TimeoutSeconds 60 `
+                -WriteLog { param($message) Write-ScriptLog $message $true }
+              $targetBuild = [int]$targetOsInfo.BuildNumber
+              if ($targetBuild -le 0 -or [string]::IsNullOrWhiteSpace($targetOsInfo.InstallationType)) {
+                throw 'Betriebssystemabfrage lieferte keinen gültigen Build oder Installationstyp.'
+              }
+              $isServerCore = $targetOsInfo.InstallationType -eq 'Server Core'
+              Write-ScriptLog "Betriebssystem auf $Servername erkannt: $($targetOsInfo.Caption); Build $targetBuild; Installationstyp $($targetOsInfo.InstallationType)." $true
+            }
+            if ($isServerCore) {
               $targetEnableWinget = $false
-              $skipWingetReason = 'Auf Server Core nicht unterstützt; Chocolatey und Windows Update laufen weiter.'
-            } elseif ([int]$targetOsInfo.BuildNumber -lt 17763) {
+              $skipWingetReason = 'Server Core; Chocolatey und Windows Update laufen weiter.'
+            } elseif ($targetBuild -lt 17763) {
               $targetEnableWinget = $false
-              $skipWingetReason = "Windows-Build $($targetOsInfo.BuildNumber) liegt unter 17763; Chocolatey und Windows Update laufen weiter."
+              $skipWingetReason = "Windows-Build $targetBuild liegt unter 17763; Chocolatey und Windows Update laufen weiter."
             }
           }
           catch {
             $targetEnableWinget = $false
-            $skipWingetReason = 'Die tatsächliche Windows-Version konnte nicht ermittelt werden; WinGet wird vorsorglich übersprungen.'
-            Write-ScriptLog "WARNUNG: $skipWingetReason"
+            $skipWingetReason = 'Betriebssystemstatus nicht ermittelbar.'
             Write-WindowsUpdateDiagnostic -WriteLog { param($message) Write-ScriptLog $message $true } -Operation 'Zielbetriebssystem ermitteln' -Target $Servername -ErrorRecord $_ -Context @('Fallback=WinGet auf diesem Ziel übersprungen')
           }
         }
@@ -697,30 +737,6 @@ ForEach ($Server in $ServerADList) {
               foreach ($k in $authParams.Keys) { if ($k -ne 'ComputerName') { $jeaTestParams[$k] = $authParams[$k] } }
             }
             $jeaEndpointProbe = Invoke-WindowsUpdateWithRetry -OperationName "JEA-Endpunktprüfung auf $Servername" -WriteLog { param($message) Write-ScriptLog $message } -ScriptBlock { Invoke-Command @jeaTestParams }
-            if ($script:IsLocalSystemRun) {
-              # Die SYSTEM-Rolle im JEA-Endpunkt darf nur Windows-Updates
-              # abfragen. Der Verteilungsstatus ist in diesem Aufgabenkontext
-              # nicht verfügbar und darf daher keinen falschen Handlungsbedarf
-              # in Konsole oder Mail erzeugen.
-              Write-ScriptLog "WindowsUpdateAdm-Statusprüfung auf $Servername im SYSTEM-Aufgabenlauf ausgelassen; geprüft wird die Windows-Update-Abfrage über JEA." $true
-            } else {
-              $deploymentStatusParams = @{
-                ComputerName      = $Servername
-                ConfigurationName = 'WindowsUpdateAdm'
-                ScriptBlock       = { Get-WindowsUpdateAdmDeploymentStatus }
-                ErrorAction       = 'Stop'
-              }
-              if ($svcCredential) {
-                $deploymentAuth = New-WindowsUpdateInvokeCommandParams -ComputerName $Servername -AuthInfo $svcCredential -ConfigurationName 'WindowsUpdateAdm'
-                foreach ($k in $deploymentAuth.Keys) { if ($k -ne 'ComputerName') { $deploymentStatusParams[$k] = $deploymentAuth[$k] } }
-              }
-              $deploymentRequirement = Test-WindowsUpdateDeploymentRequirement -InvokeParameters $deploymentStatusParams
-              if ($deploymentRequirement.RequiresDeployment) {
-                Add-CheckRedistributionNotice -Target $Servername -Reason $deploymentRequirement.Reason
-              } else {
-                Write-ScriptLog "WindowsUpdateAdm-Version $($deploymentRequirement.Version) auf $Servername ist aktuell." $true
-              }
-            }
             $UpdResult = $jeaEndpointProbe
             $jeaQueryCompleted = $true
             Write-ScriptLog "WindowsUpdateAdm-Endpunkt und Update-Abfrage auf $Servername erfolgreich." $true
