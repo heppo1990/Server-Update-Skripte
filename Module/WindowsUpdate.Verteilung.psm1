@@ -72,6 +72,10 @@ function Test-WindowsUpdateDeploymentConfiguration {
         ScriptBlock = { Get-WindowsUpdateAdmDeploymentStatus -ErrorAction Stop }
     }
     if ($certificate) {
+        # Dieselben Zeitbudgets für den Statusaufruf und die Folgeprüfungen
+        # verwenden. Ein kurzer Verbindungs-Timeout löst sonst ein Setup aus.
+        $endpointParameters.SessionOption = New-PSSessionOption -OpenTimeout 60000 -OperationTimeout 120000
+        $endpointParameters.Port = 5986
         $endpointParameters.UseSSL = $true
         $endpointParameters.CertificateThumbprint = $certificate.Thumbprint
     }
@@ -129,7 +133,7 @@ function Test-WindowsUpdateDeploymentConfiguration {
         try {
             $legacyStatus = Invoke-Command -ComputerName $Servername -UseSSL `
                 -CertificateThumbprint $certificate.Thumbprint `
-                -SessionOption (New-PSSessionOption -OpenTimeout 10000 -OperationTimeout 30000) `
+                -Port 5986 -SessionOption $endpointParameters.SessionOption `
                 -ErrorAction Stop -ScriptBlock {
                     $os = Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Stop
                     $build = [int]$os.BuildNumber

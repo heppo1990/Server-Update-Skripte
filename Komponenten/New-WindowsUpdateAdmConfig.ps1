@@ -1420,8 +1420,16 @@ $checkRoleDefinition}
     
     # Prüfe WinRM-Plugin direkt
     try {
-        $winrmCheckOutput = @(& winrm get 'winrm/config/plugin?Name=WindowsUpdateAdm' 2>&1)
-        $winrmCheckExitCode = $LASTEXITCODE
+        $winrmCheck = & {
+            # Das Plugin kann nach Unregister bereits fehlen. WinRM meldet
+            # das auf stderr; auch unter ErrorActionPreference=Stop den
+            # Exitcode und die Ausgabe an die bestehende Prüfung weitergeben.
+            $ErrorActionPreference = 'Continue'
+            $output = @(& winrm get 'winrm/config/plugin?Name=WindowsUpdateAdm' 2>&1)
+            [pscustomobject]@{ Output = $output; ExitCode = $LASTEXITCODE }
+        }
+        $winrmCheckOutput = $winrmCheck.Output
+        $winrmCheckExitCode = $winrmCheck.ExitCode
         if ($winrmCheckExitCode -eq 0) {
             Write-SetupLog "Plugin in WinRM gefunden, entferne..." "INFO"
             $winrmDeleteOutput = @(& winrm delete 'winrm/config/plugin?Name=WindowsUpdateAdm' 2>&1)
