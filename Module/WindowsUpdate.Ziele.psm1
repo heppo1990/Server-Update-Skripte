@@ -129,7 +129,7 @@ function Get-WindowsUpdateExecutionPhases {
         } catch {
             if ($AllowUnknownWindowsType -and $entry.Platform -eq 'Windows' -and -not $unreachable) {
                 $unknownWindows.Add($entry)
-                if ($WriteLog) { & $WriteLog "Bauartabfrage $($entry.Name) fehlgeschlagen; alphabetische Verarbeitung ohne Bauart: $($_.Exception.Message)" $true }
+                if ($WriteLog) { & $WriteLog "Bauartabfrage $($entry.Name) fehlgeschlagen; alphabetische Verarbeitung nach den physischen Windows-Zielen (physisches Wartungsfenster bei Installation): $($_.Exception.Message)" $true }
                 continue
             }
             $skipped.Add([pscustomobject]@{Platform=$entry.Platform;Name=$entry.Name;Unreachable=$unreachable;Reason=$_.Exception.Message})
@@ -147,7 +147,7 @@ function Get-WindowsUpdateExecutionPhases {
             [pscustomobject]@{Name="$platform-VMs";IsVirtual=$true;Targets=@($virtual.ToArray() | Where-Object Platform -eq $platform)}
             [pscustomobject]@{Name="$platform physisch";IsVirtual=$false;Targets=@($physical.ToArray() | Where-Object Platform -eq $platform)}
             if ($platform -eq 'Windows' -and $unknownWindows.Count -gt 0) {
-                [pscustomobject]@{Name='Windows alphabetisch';IsVirtual=$null;Targets=@($unknownWindows.ToArray() | Sort-Object Name)}
+                [pscustomobject]@{Name='Windows mit unbekannter Bauart';IsVirtual=$false;Targets=@($unknownWindows.ToArray() | Sort-Object Name)}
             }
         }
     )
