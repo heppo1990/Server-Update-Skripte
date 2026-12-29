@@ -584,7 +584,8 @@ try {
 
             # netsh lokalisiert die Beschriftungen. Die Werte selbst (Hash,
             # GUID, Store und Enabled/Disabled) sind sprachneutral.
-            $certificateHashMatch = [regex]::Match($sslBindingText, '(?im)^\s*(?:Certificate\s+Hash|Zertifikathash|Zertifikat-Hash)\s*:\s*([0-9a-f]{40,64})\s*$')
+            $certificateHashMatchPattern = '(?im)^\s*(?:Certificate\s+Hash|Zertifikathash|Zertifikat-Hash)\s*:\s*([0-9a-f]{40,64})\s*$'
+            $certificateHashMatch = [regex]::Match($sslBindingText, $certificateHashMatchPattern)
             $applicationIdMatch = [regex]::Match($sslBindingText, '(?im)^\s*(?:Application\s+ID|Anwendungs-ID)\s*:\s*(\{?[0-9a-f-]{36}\}?)\s*$')
             $certificateStoreMatch = [regex]::Match($sslBindingText, '(?im)^\s*(?:Certificate\s+Store\s+Name|Zertifikatspeichername|Zertifikatsspeichername)\s*:\s*(\S+)\s*$')
             $negotiationMatch = [regex]::Match($sslBindingText, '(?im)^\s*(?:Client\s+Certificate\s+Negotiation|Clientzertifikat\s+aushandeln)\s*:\s*(Enabled|Disabled|Aktiviert|Deaktiviert)\s*$')
@@ -595,23 +596,21 @@ try {
 
             $clientCertificateNegotiationEnabled = $negotiationMatch.Groups[1].Value -match '^(?i:Enabled|Aktiviert)$'
             if (-not $clientCertificateNegotiationEnabled) {
-                if ($sslBindingExistedBeforeSetup -and -not $PreserveExistingCertificateMapping) {
-                    throw 'Die vorhandene HTTP.sys-SSL-Bindung hat Clientzertifikataushandlung deaktiviert. Ohne zuvor bestätigte Clientzertifikatsverbindung bleibt die bestehende Baseline unverändert.'
-                }
-                if ($sslBindingExistedBeforeSetup) {
-                    # Die Verteilung setzt diesen Schalter nur nach erfolgreicher
-                    # Anmeldung per vorhandenem Clientzertifikat.
-                    Write-SetupLog 'Bestehende Clientzertifikatsverbindung wurde vor dem Setup bestätigt; Clientzertifikataushandlung der WinRM-Bindung wird gezielt aktiviert.' 'INFO'
-                }
                 $certificateHash = $certificateHashMatch.Groups[1].Value
                 $applicationId = $applicationIdMatch.Groups[1].Value
-                $certificateStoreName = $certificateStoreMatch.Groups[1].Value
-                if ($certificateStoreName -match '^(?i:\(?null\)?)$') { $certificateStoreName = 'MY' }
-                $netshArguments = @(
-                    'http', 'update', 'sslcert', 'ipport=0.0.0.0:5986',
-                    "certhash=$certificateHash", "appid=$applicationId",
-                    "certstorename=$certificateStoreName", 'clientcertnegotiation=enable'
-                )
+                $winRmApplicationId = [guid]'afebb9ad-9b97-4a91-9ab5-daf4d59122f6'
+                if ([guid]$applicationId -ne $winRmApplicationId -or $certificateHash -ine $cert.Thumbprint) {
+                    throw 'HTTP.sys-Bindung auf 5986 gehört nicht eindeutig zum WinRM-HTTPS-Listener. Sie bleibt unverändert.'
+                }
+                if ($sslBindingExistedBeforeSetup) {
+                    $publicClientCertificatePath = Join-Path $PSScriptRoot 'WinRM-ClientCert.cer'
+                    if (-not $PreserveExistingCertificateMapping -and
+                        -not (Test-Path -LiteralPath $publicClientCertificatePath -PathType Leaf)) {
+                        throw 'Für die Reparatur der bestehenden WinRM-HTTPS-Bindung fehlt das bereitgestellte Clientzertifikat.'
+                    }
+                    Write-SetupLog 'Vorhandene WinRM-HTTPS-Bindung eindeutig bestätigt; Clientzertifikataushandlung wird wieder aktiviert.' 'INFO'
+                }
+                $netshArguments = @('http', 'update', 'sslcert', 'ipport=0.0.0.0:5986', 'clientcertnegotiation=enable')
                 $updateOutput = @(& "$env:SystemRoot\System32\netsh.exe" @netshArguments 2>&1)
                 $updateExitCode = $LASTEXITCODE
                 if ($updateExitCode -ne 0) {
@@ -622,7 +621,8 @@ try {
                 $verifyExitCode = $LASTEXITCODE
                 $verifyText = ($verifyOutput | ForEach-Object { [string]$_ }) -join "`n"
                 $verifyNegotiationMatch = [regex]::Match($verifyText, '(?im)^\s*(?:Client\s+Certificate\s+Negotiation|Clientzertifikat\s+aushandeln)\s*:\s*(Enabled|Disabled|Aktiviert|Deaktiviert)\s*$')
-                if ($verifyExitCode -ne 0 -or -not $verifyNegotiationMatch.Success -or $verifyNegotiationMatch.Groups[1].Value -notmatch '^(?i:Enabled|Aktiviert)$') {
+                if ($verifyExitCode -ne 0 -or -not $verifyNegotiationMatch.Success -or
+                    [regex]::Match($verifyText, $certificateHashMatchPattern).Groups[1].Value -ine $certificateHash -or $verifyNegotiationMatch.Groups[1].Value -notmatch '^(?i:Enabled|Aktiviert)$') {
                     throw "Aktivierung der HTTP.sys-Clientzertifikataushandlung wurde nicht bestätigt. Ausgabe: $verifyText"
                 }
 
