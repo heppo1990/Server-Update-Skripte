@@ -1,9 +1,9 @@
 ﻿function Get-WindowsUpdateAdmDeploymentVersion {
-    '5.3.3'
+    '5.3.4'
 }
 
 function Get-WindowsUpdateScriptsVersion {
-    '5.3.30'
+    '5.3.31'
 }
 
 function Test-WindowsUpdateCertificateRunAsCompatibility {

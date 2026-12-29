@@ -14,14 +14,32 @@
 
     $moduleSource = @'
 function Get-WindowsUpdateAdmDeploymentStatus {
-        $isVirtual = $null
+    $isVirtual = $null
+    $serverCore = $null
+    $targetBuild = [Environment]::OSVersion.Version.Build
+    $statusDiagnostics = @()
     try {
-        $cs = Get-CimInstance -ClassName Win32_ComputerSystem -ErrorAction Stop
-        $bios = Get-CimInstance -ClassName Win32_BIOS -ErrorAction Stop
-        if ([string]::IsNullOrWhiteSpace([string]$cs.Model)) { throw 'Hardwaremodell fehlt.' }
-        $isVirtual = (($cs.Manufacturer+' '+$cs.Model+' '+$bios.Manufacturer) -match 'VMware|VirtualBox|Virtual Machine|KVM|QEMU|Xen|Bochs|Parallels|bhyve|HVM domU')
-    } catch { }
-    [PSCustomObject]@{ IsVirtual = $isVirtual; Version = '__VERSION__'; TargetBuild = [Environment]::OSVersion.Version.Build; ServerCore = __SERVER_CORE__; CertificateRunAsCompatibility = __CERTIFICATE_RUNAS_COMPATIBILITY__; CacheTransferSupported = __WINGET_MAINTENANCE_ONLY__; MaintenanceRevision = '6'; MaintenanceFunctionsPresent = [bool]((Get-Command -Name Get-WindowsUpdateAdmChocolateyOutdated -CommandType Function -ErrorAction SilentlyContinue) -and (Get-Command -Name Invoke-WindowsUpdateAdmWinGetMaintenance -CommandType Function -ErrorAction SilentlyContinue)); WinGetSystemWorker = __WINGET_UPDATE_ONLY__; WinGetUpdateOnly = __WINGET_UPDATE_ONLY__; ChocolateyUpdateOnly = __CHOCO_UPDATE_ONLY__; WinGetMaintenanceOnly = __WINGET_MAINTENANCE_ONLY__; ChocolateyMaintenanceOnly = __CHOCO_MAINTENANCE_ONLY__ }
+        # Windows stellt die SMBIOS-Daten seit dem Start unter HKLM:\HARDWARE bereit.
+        # Der JEA-Endpunkt benötigt dafür keine CIM-Cmdlets in seiner Rolle.
+        $hardware = Microsoft.PowerShell.Management\Get-ItemProperty -LiteralPath 'HKLM:\HARDWARE\DESCRIPTION\System\BIOS' -ErrorAction Stop
+        $model = $hardware.PSObject.Properties['SystemProductName']
+        if (-not $model -or [string]::IsNullOrWhiteSpace([string]$model.Value)) { throw 'Hardwaremodell fehlt.' }
+        $hardwareNames = foreach ($name in @('SystemManufacturer', 'SystemProductName', 'BIOSVendor')) {
+            $property = $hardware.PSObject.Properties[$name]
+            if ($property) { [string]$property.Value }
+        }
+        $isVirtual = ($hardwareNames -join ' ') -match 'VMware|VirtualBox|KVM|QEMU|Xen|Bochs|Parallels|bhyve|HVM domU|Virtual Machine'
+    } catch {
+        $statusDiagnostics += "Bauart: $($_.FullyQualifiedErrorId) – $($_.Exception.Message)"
+    }
+    try {
+        $os = Microsoft.PowerShell.Management\Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -Name InstallationType -ErrorAction Stop
+        if ([string]::IsNullOrWhiteSpace([string]$os.InstallationType)) { throw 'Windows-Installationstyp fehlt.' }
+        $serverCore = $os.InstallationType -eq 'Server Core'
+    } catch {
+        $statusDiagnostics += "Installationstyp: $($_.FullyQualifiedErrorId) – $($_.Exception.Message)"
+    }
+    [PSCustomObject]@{ IsVirtual = $isVirtual; Version = '__VERSION__'; TargetBuild = $targetBuild; ServerCore = $serverCore; StatusDiagnostics = $statusDiagnostics; CertificateRunAsCompatibility = __CERTIFICATE_RUNAS_COMPATIBILITY__; CacheTransferSupported = __WINGET_MAINTENANCE_ONLY__; MaintenanceRevision = '6'; MaintenanceFunctionsPresent = [bool]((Get-Command -Name Get-WindowsUpdateAdmChocolateyOutdated -CommandType Function -ErrorAction SilentlyContinue) -and (Get-Command -Name Invoke-WindowsUpdateAdmWinGetMaintenance -CommandType Function -ErrorAction SilentlyContinue)); WinGetSystemWorker = __WINGET_UPDATE_ONLY__; WinGetUpdateOnly = __WINGET_UPDATE_ONLY__; ChocolateyUpdateOnly = __CHOCO_UPDATE_ONLY__; WinGetMaintenanceOnly = __WINGET_MAINTENANCE_ONLY__; ChocolateyMaintenanceOnly = __CHOCO_MAINTENANCE_ONLY__ }
 }
 function Update-WindowsUpdateAdmWinGetPackage {
     [CmdletBinding()]
