@@ -163,7 +163,7 @@ if ($ParallelTarget) {
 } else {
   $planLinux = if ($executionOriginalLinux) { $linuxSettings } else { $null }
   $planHA = if ($executionOriginalHA) { $haSettings } else { $null }
-  $executionPlan = Get-WindowsUpdateExecutionPhases -WindowsTargets $executionOriginalWindows -UpdateSettings $UpdateSettings -LinuxSettings $planLinux -HomeAssistantSettings $planHA -WriteLog { param($message,$logOnly=$false) Write-ScriptLog $message -LogOnly:$logOnly }
+  $executionPlan = Get-WindowsUpdateExecutionPhases -AllowUnknownWindowsType -WindowsTargets $executionOriginalWindows -UpdateSettings $UpdateSettings -LinuxSettings $planLinux -HomeAssistantSettings $planHA -WriteLog { param($message,$logOnly=$false) Write-ScriptLog $message -LogOnly:$logOnly }
   foreach ($skipped in @($executionPlan.Skipped)) {
     $RepBody += "<div class='warning-box'>Ziel $([Net.WebUtility]::HtmlEncode($skipped.Name)) übersprungen: Bauart nicht ermittelbar. $([Net.WebUtility]::HtmlEncode($skipped.Reason))</div>"
     if ($skipped.Platform -eq 'Windows' -and $skipped.Unreachable) { $WindowsUnreachableHosts++ }
