@@ -53,7 +53,8 @@ function Test-WindowsUpdateDeploymentConfiguration {
         [bool]$ExpectedChocolateyMaintenanceOnly = $true,
         [Parameter(Mandatory)][object]$UpdateSettings,
         [string]$ManagementComputerName = $env:COMPUTERNAME,
-        [switch]$RequireCertificateRunAsCompatibility
+        [switch]$RequireCertificateRunAsCompatibility,
+        [switch]$SkipPackageFunctionTest
     )
 
     $certificate = $null
@@ -82,24 +83,6 @@ function Test-WindowsUpdateDeploymentConfiguration {
 
     try {
         $rawStatus = Invoke-Command @endpointParameters
-        # Build 17763 umfasst auch Windows-Clients. Nur tatsächliche Nicht-AD-
-        # Server benötigen diesen Modus. Die Live-Registrierung muss dazu passen.
-        if ($certificate -and $rawStatus.PSObject.Properties['TargetBuild'] -and [int]$rawStatus.TargetBuild -eq 17763) {
-            $runtimeParameters = @{}
-            foreach ($key in $endpointParameters.Keys) { $runtimeParameters[$key] = $endpointParameters[$key] }
-            [void]$runtimeParameters.Remove('ConfigurationName')
-            $runtimeParameters.ScriptBlock = {
-                $os = Get-CimInstance Win32_OperatingSystem -ErrorAction Stop
-                $system = Get-CimInstance Win32_ComputerSystem -ErrorAction Stop
-                $configuration = Get-PSSessionConfiguration -Name WindowsUpdateAdm -ErrorAction Stop
-                [pscustomobject]@{ Build=[int]$os.BuildNumber; ProductType=[int]$os.ProductType; IsInDomain=[bool]$system.PartOfDomain; RunAsVirtualAccount=[bool]::Parse([string]$configuration.RunAsVirtualAccount) }
-            }
-            $runtime = Invoke-Command @runtimeParameters
-            if (Test-WindowsUpdateCertificateRunAsCompatibility -IsInDomain $runtime.IsInDomain -Build $runtime.Build -ProductType $runtime.ProductType) {
-                $RequireCertificateRunAsCompatibility = $true
-                if ($runtime.RunAsVirtualAccount) { throw 'Server-2019-Zertifikatszugang verwendet noch ein virtuelles JEA-Konto; Einrichtung muss korrigiert werden.' }
-            }
-        }
         if (($rawStatus.PSObject.Properties['TargetBuild'] -and [int]$rawStatus.TargetBuild -lt 17763) -or
             ($rawStatus.PSObject.Properties['ServerCore'] -and [bool]$rawStatus.ServerCore)) {
             $ExpectedWinGetUpdateOnly = $false
@@ -111,11 +94,29 @@ function Test-WindowsUpdateDeploymentConfiguration {
             $status.WinGetMaintenanceOnly -eq $ExpectedWinGetMaintenanceOnly -and
             $status.ChocolateyMaintenanceOnly -eq $ExpectedChocolateyMaintenanceOnly -and
             ($status.WinGetUpdateOnly -eq $ExpectedWinGetUpdateOnly)) {
+            # Build 17763 umfasst auch Windows-Clients. Nur tatsächliche Nicht-AD-
+            # Server benötigen diesen Modus. Die Live-Registrierung muss dazu passen.
+            if ($certificate -and $rawStatus.PSObject.Properties['TargetBuild'] -and [int]$rawStatus.TargetBuild -eq 17763) {
+                $runtimeParameters = @{}
+                foreach ($key in $endpointParameters.Keys) { $runtimeParameters[$key] = $endpointParameters[$key] }
+                [void]$runtimeParameters.Remove('ConfigurationName')
+                $runtimeParameters.ScriptBlock = {
+                    $os = Get-CimInstance Win32_OperatingSystem -ErrorAction Stop
+                    $system = Get-CimInstance Win32_ComputerSystem -ErrorAction Stop
+                    $configuration = Get-PSSessionConfiguration -Name WindowsUpdateAdm -ErrorAction Stop
+                    [pscustomobject]@{ Build=[int]$os.BuildNumber; ProductType=[int]$os.ProductType; IsInDomain=[bool]$system.PartOfDomain; RunAsVirtualAccount=[bool]::Parse([string]$configuration.RunAsVirtualAccount) }
+                }
+                $runtime = Invoke-Command @runtimeParameters
+                if (Test-WindowsUpdateCertificateRunAsCompatibility -IsInDomain $runtime.IsInDomain -Build $runtime.Build -ProductType $runtime.ProductType) {
+                    $RequireCertificateRunAsCompatibility = $true
+                    if ($runtime.RunAsVirtualAccount) { throw 'Server-2019-Zertifikatszugang verwendet noch ein virtuelles JEA-Konto; Einrichtung muss korrigiert werden.' }
+                }
+            }
             $compatibility = $rawStatus.PSObject.Properties['CertificateRunAsCompatibility']
             if ($RequireCertificateRunAsCompatibility -and (-not $compatibility -or -not $compatibility.Value)) {
                 throw 'Der Zertifikat-Kompatibilitätsmodus wurde am JEA-Endpunkt nicht bestätigt.'
             }
-            if ($certificate -and $compatibility -and $compatibility.Value) {
+            if (-not $SkipPackageFunctionTest -and $certificate -and $compatibility -and $compatibility.Value) {
                 $endpointParameters.ScriptBlock = { Get-WindowsUpdateAdmChocolateyOutdated -ErrorAction Stop }
                 $query = @(Invoke-Command @endpointParameters)
                 if ($query.Count -ne 1 -or -not $query[0].PSObject.Properties['ExitCode'] -or
@@ -126,6 +127,7 @@ function Test-WindowsUpdateDeploymentConfiguration {
             return [PSCustomObject]@{ IsCurrent = $true; Reason = ''; Version = [string]$status.DeploymentVersion }
         }
         $reason = "Konfigurationsversion $($status.DeploymentVersion) oder eingeschränkte Paketmanager-Funktionen weichen vom Sollstand ab (WinGet-Update-only=$($status.WinGetUpdateOnly), WinGet-Wartung=$($status.WinGetMaintenanceOnly), Chocolatey-Update-only=$($status.ChocolateyUpdateOnly), Chocolatey-Wartung=$($status.ChocolateyMaintenanceOnly))."
+        return [PSCustomObject]@{ IsCurrent = $false; Reason = $reason; Version = [string]$status.DeploymentVersion }
     }
     catch { $reason = $_.Exception.Message }
 
@@ -314,7 +316,7 @@ function Invoke-WindowsUpdateWinRMDeployment {
     try {
         if (-not $CleanupLegacyTempOnly -and -not $ForceSetup) {
             Write-DeployLog "[$Servername] Prüfe vorhandene WindowsUpdateAdm-Version und Verbindung."
-            $preflight = Test-WindowsUpdateDeploymentConfiguration -Servername $Servername -DeployType $DeployType -ExpectedDeploymentVersion $ExpectedDeploymentVersion -ExpectedWinGetUpdateOnly $ExpectedWinGetUpdateOnly -ExpectedChocolateyUpdateOnly $ExpectedChocolateyUpdateOnly -ExpectedWinGetMaintenanceOnly $ExpectedWinGetMaintenanceOnly -ExpectedChocolateyMaintenanceOnly $ExpectedChocolateyMaintenanceOnly -UpdateSettings $UpdateSettings -ManagementComputerName $env:COMPUTERNAME
+            $preflight = Test-WindowsUpdateDeploymentConfiguration -Servername $Servername -DeployType $DeployType -ExpectedDeploymentVersion $ExpectedDeploymentVersion -ExpectedWinGetUpdateOnly $ExpectedWinGetUpdateOnly -ExpectedChocolateyUpdateOnly $ExpectedChocolateyUpdateOnly -ExpectedWinGetMaintenanceOnly $ExpectedWinGetMaintenanceOnly -ExpectedChocolateyMaintenanceOnly $ExpectedChocolateyMaintenanceOnly -UpdateSettings $UpdateSettings -ManagementComputerName $env:COMPUTERNAME -SkipPackageFunctionTest
             if ($preflight.IsCurrent) {
                 $preflightCertificate = if ($DeployType -ne 'AD') { Get-WindowsUpdateDeploymentClientCertificate -UpdateSettings $UpdateSettings -ComputerName $env:COMPUTERNAME } else { $null }
                 $authLabel = if ($DeployType -eq 'AD') { 'Kerberos' } else { "Clientzertifikat $($preflightCertificate.Thumbprint)" }
