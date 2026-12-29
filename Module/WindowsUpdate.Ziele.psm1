@@ -92,8 +92,8 @@ function Get-WindowsUpdateExecutionPhases {
                     try {
                         # Ein Porttest allein darf keinen funktionierenden
                         # Zertifikats-/Kerberos-Endpunkt aus der Zielliste entfernen.
-                        $statusTimeout = if ($ports.Reachable) { 15 } else { 5 }
-                        $status = @(Invoke-WindowsUpdateRemoteCommandWithTimeout -ComputerName $entry.Name -AuthInfo $auth -ConfigurationName WindowsUpdateAdm -ScriptBlock { Get-WindowsUpdateAdmDeploymentStatus } -TimeoutSeconds $statusTimeout -OperationName 'Bauart über JEA ermitteln')
+                        $statusTimeout = if ($ports.Reachable) { 240 } else { 5 }
+                        $status = @(Invoke-WindowsUpdateRemoteCommandWithTimeout -ComputerName $entry.Name -AuthInfo $auth -ConfigurationName WindowsUpdateAdm -ScriptBlock { Get-WindowsUpdateAdmDeploymentStatus } -TimeoutSeconds $statusTimeout -OpenTimeoutSeconds $statusTimeout -OperationName 'Bauart über JEA ermitteln')
                         if ($status.Count -gt 0 -and $status[-1].PSObject.Properties['IsVirtual'] -and $status[-1].IsVirtual -is [bool]) { $state = $status[-1] }
                     } catch { $statusFailure = $_.Exception.Message }
                     if (-not $ports.Reachable -and $null -ne $state -and $WriteLog) {
@@ -104,7 +104,7 @@ function Get-WindowsUpdateExecutionPhases {
                         throw "WinRM nach drei Portprüfungen und zusätzlichem JEA-Verbindungsversuch nicht erreichbar. $statusFailure"
                     }
                     if ($null -eq $state) {
-                        $result = @(Invoke-WindowsUpdateRemoteCommandWithTimeout -ComputerName $entry.Name -AuthInfo $auth -ScriptBlock $probe -TimeoutSeconds 15 -OperationName 'Bauart ermitteln')
+                        $result = @(Invoke-WindowsUpdateRemoteCommandWithTimeout -ComputerName $entry.Name -AuthInfo $auth -ScriptBlock $probe -TimeoutSeconds 240 -OpenTimeoutSeconds 240 -OperationName 'Bauart ermitteln')
                         if ($result.Count -eq 0) { throw 'Bauart fehlt; aktuelle Verteilung ausführen.' }
                         $state = $result[-1]
                     }

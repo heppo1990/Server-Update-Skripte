@@ -511,11 +511,12 @@ function Invoke-WindowsUpdateRemoteCommandWithTimeout {
         [string]$ConfigurationName = '',
         [ValidateRange(1, 3600)][int]$TimeoutSeconds = 300,
         [Parameter(Mandatory)][string]$OperationName,
-        [scriptblock]$WriteLog
+        [scriptblock]$WriteLog,
+        [ValidateRange(1, 300)][int]$OpenTimeoutSeconds = 30
     )
 
     $timer = [Diagnostics.Stopwatch]::StartNew()
-    $invokeParameters = New-WindowsUpdateInvokeCommandParams -ComputerName $ComputerName -AuthInfo $AuthInfo -OpenTimeoutSeconds ([Math]::Min(30, $TimeoutSeconds))
+    $invokeParameters = New-WindowsUpdateInvokeCommandParams -ComputerName $ComputerName -AuthInfo $AuthInfo -OpenTimeoutSeconds ([Math]::Min($OpenTimeoutSeconds, $TimeoutSeconds))
     if ($ConfigurationName) { $invokeParameters.ConfigurationName = $ConfigurationName }
     $invokeParameters.ScriptBlock = $ScriptBlock
     if ($ArgumentList.Count -gt 0) { $invokeParameters.ArgumentList = $ArgumentList }
