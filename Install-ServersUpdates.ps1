@@ -162,7 +162,8 @@ function Invoke-PackageManagerUpdates {
     [Parameter(Mandatory)][string]$Servername,
     $AuthInfo = $null,
     [string[]]$ExcludeWinGetIds = @(),
-    [string[]]$ExcludeChocolateyIds = @()
+    [string[]]$ExcludeChocolateyIds = @(),
+    $DeploymentStatus
   )
 
   try {
@@ -171,22 +172,33 @@ function Invoke-PackageManagerUpdates {
     $wingetSkipReason = ''
     if ($enableWinget) {
       try {
-        $targetOsInfo = Get-WindowsUpdateTargetOperatingSystem -ComputerName $Servername -AuthInfo $AuthInfo -TimeoutSeconds 60 `
-          -WriteLog { param($message) Write-ScriptLog $message -LogOnly }
-        Write-ScriptLog "Betriebssystem auf $Servername erkannt: $($targetOsInfo.Caption); Version $($targetOsInfo.Version); Build $($targetOsInfo.BuildNumber); ProductType $($targetOsInfo.ProductType)." -LogOnly
-        if ($targetOsInfo.InstallationType -eq 'Server Core') {
+        $buildProperty = if ($DeploymentStatus) { $DeploymentStatus.PSObject.Properties['TargetBuild'] }
+        $coreProperty = if ($DeploymentStatus) { $DeploymentStatus.PSObject.Properties['ServerCore'] }
+        $targetBuild = 0
+        if ($buildProperty -and [int]::TryParse([string]$buildProperty.Value, [ref]$targetBuild) -and
+            $targetBuild -gt 0 -and $coreProperty -and $coreProperty.Value -is [bool]) {
+          $isServerCore = $coreProperty.Value
+          Write-ScriptLog "Betriebssystemstatus auf $Servername aus JEA: Build $targetBuild, Server Core: $isServerCore." -LogOnly
+        } else {
+          $targetOsInfo = Get-WindowsUpdateTargetOperatingSystem -ComputerName $Servername -AuthInfo $AuthInfo -TimeoutSeconds 60 `
+            -WriteLog { param($message) Write-ScriptLog $message -LogOnly }
+          $targetBuild = [int]$targetOsInfo.BuildNumber
+          if ($targetBuild -le 0 -or [string]::IsNullOrWhiteSpace($targetOsInfo.InstallationType)) {
+            throw 'Betriebssystemabfrage lieferte keinen gültigen Build oder Installationstyp.'
+          }
+          $isServerCore = $targetOsInfo.InstallationType -eq 'Server Core'
+        }
+        if ($isServerCore) {
           $enableWinget = $false
-          $wingetSkipReason = 'auf Server Core nicht unterstützt'
-        } elseif ([int]$targetOsInfo.BuildNumber -lt 17763) {
+          $wingetSkipReason = 'Server Core'
+        } elseif ($targetBuild -lt 17763) {
           $enableWinget = $false
-          $wingetSkipReason = "Windows-Build $($targetOsInfo.BuildNumber) liegt unter 17763"
-          Write-ScriptLog "WinGet auf $Servername übersprungen: $wingetSkipReason; Chocolatey und Windows Update laufen weiter."
+          $wingetSkipReason = "Windows-Build $targetBuild liegt unter 17763"
         }
       }
       catch {
         $enableWinget = $false
-        $wingetSkipReason = 'Betriebssystem nicht ermittelbar; WinGet wird vorsorglich übersprungen'
-        Write-ScriptLog "WARNUNG: Betriebssystem von $Servername nicht ermittelbar; WinGet wird vorsorglich übersprungen."
+        $wingetSkipReason = 'Betriebssystemstatus nicht ermittelbar'
         Write-WindowsUpdateDiagnostic -WriteLog { param($message) Write-ScriptLog $message -LogOnly } -Operation 'Betriebssystem vor Paketinstallation ermitteln' -Target $Servername -ErrorRecord $_ -Context @('Fallback=WinGet übersprungen')
       }
     }
@@ -1388,7 +1400,9 @@ ForEach ($Server in $ServerADList) {
         if ($localManagementTargets -contains $Servername) { $excludedWinGetIds += @($script:ManagementPowerShellUpdateExcludeId) }
         $excludedChocolateyIds = if ($localManagementTargets -contains $Servername) { @($script:ManagementPowerShellUpdateExcludeChocolateyId) } else { @() }
         $packageRebootRequired = $false
-        $packageResults = @(Invoke-PackageManagerUpdates -Servername $Servername -AuthInfo $svcCredential -ExcludeWinGetIds $excludedWinGetIds -ExcludeChocolateyIds $excludedChocolateyIds)
+        $statusProperty = $deploymentRequirement.PSObject.Properties['Status']
+        $targetDeploymentStatus = if ($statusProperty) { $statusProperty.Value }
+        $packageResults = @(Invoke-PackageManagerUpdates -Servername $Servername -AuthInfo $svcCredential -DeploymentStatus $targetDeploymentStatus -ExcludeWinGetIds $excludedWinGetIds -ExcludeChocolateyIds $excludedChocolateyIds)
         foreach ($packageResult in $packageResults) {
           $packageRebootProperty = $packageResult.PSObject.Properties['RebootRequired']
           if ($packageRebootProperty -and [bool]$packageRebootProperty.Value) { $packageRebootRequired = $true }
